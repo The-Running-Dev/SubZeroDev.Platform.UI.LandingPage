@@ -25,4 +25,6 @@ jobs:
       # package.json engines requires >=22.12.0.
       node-versions: '["22"]'
       scripts: check
+      # test/delivery.test.ts reads action.yml at the SHA deploy-pages.yml pins.
+      fetch-depth: 0
       cache: npm
