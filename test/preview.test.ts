@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import {
   mkdir,
   mkdtemp,
@@ -14,6 +14,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { buildAdapter } from "../src/adapter.js";
 import { buildGeneric } from "../src/generic.js";
 import { createStaticServer } from "../src/staticServer.js";
+import { stop } from "./stop.js";
 
 const cli = join(process.cwd(), "src", "cli.ts");
 // See test/json-source.test.ts for why the loader is resolved here rather than
@@ -22,10 +23,10 @@ const tsxLoader = import.meta.resolve("tsx");
 
 const roots: string[] = [];
 const servers: Server[] = [];
-const children: Array<{ kill: () => void }> = [];
+const children: ChildProcess[] = [];
 
 afterEach(async () => {
-  for (const child of children.splice(0)) child.kill();
+  await Promise.all(children.splice(0).map(stop));
   await Promise.all(
     servers
       .splice(0)

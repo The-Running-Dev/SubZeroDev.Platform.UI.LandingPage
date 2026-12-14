@@ -23,7 +23,7 @@
     {
       "name": "test",
       "status": "Failed",
-      "detail": "vitest run on Windows — Test Files 4 failed | 8 passed (12), Tests 10 failed | 118 passed (128). 7x 'Error: EPERM: operation not permitted, symlink', 2x 'Error: EBUSY: resource busy or locked, rmdir' on szd-preview-* directories, 1x 'Error: Command failed: tar -xzf' in packed mode. No failure in test/json-source.test.ts, the only file this PR changes."
+      "detail": "vitest run on Windows — Test Files 4 failed | 8 passed (12), Tests 8 failed | 120 passed (128). 7x 'Error: EPERM: operation not permitted, symlink', 1x 'Error: Command failed: tar -xzf' in packed mode. No EBUSY failures; neither remaining cause is touched by this PR."
     },
     {
       "name": "pack:check",
