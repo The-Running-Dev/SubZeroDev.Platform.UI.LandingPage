@@ -1014,6 +1014,45 @@ locked temp folders); adding one would make every pull request red for reasons
 unrelated to the change.
 Reversibility: cheap. Deleting the one workflow file removes it.
 
+### 2026-12-15 — An entry route may declare an import map; the design is written before the contract
+
+Context: the #69 spike (`spikes/composable-gadgets-spike.md`) chose native ES
+modules sharing one React through an import map for runtime-loaded gadgets. It
+found that a page built by LandingPage cannot carry an import map: the head is
+built from route metadata alone, and the only way to add one is a plugin, which
+voids the head guarantees (**C23**). Issue #88.
+Chosen: an entry route may declare an optional `importMap`. Both the TypeScript
+configuration and the JSON site model accept it. The adapter writer emits it as
+one inline `<script type="importmap">` in the head, ahead of every module
+script, escaping `<` as **C9** does for the source map. The consumer owns the
+content: the package neither generates nor merges a map. It checks only the
+shape — `imports` and `scopes` are the only keys, each maps strings to strings,
+and any other key is rejected — and never what a specifier or URL resolves to. A
+body route that declares one is rejected, as **C4** rejects a misplaced
+`stylesheet`, and a generic document never emits one. `/design` writes this into
+`design/10-design.md` before `/contract` amends `design/20-contract.md`. Three
+questions are left for `/design`: whether `dev` emits the map identically, how a
+site with a Content-Security-Policy authorises the inline script (spike §11),
+and whether to admit the `integrity` key.
+Rejected: **no seam** — a runtime-loaded gadget would cost a site the C23
+guarantees, which is the gap #88 exists to close. **An arbitrary head seam** —
+it would cover this and everything else, but the head could no longer be
+checked, and consumer HTML would sit outside **C7**'s escaping. **A
+package-generated map** — the map's content would become part of LandingPage's
+public surface (spike §12 Q3), and the builder would need to know about
+consumers' dependencies. **TypeScript only** — **C24** keeps plugins off the
+JSON model because the builder would execute them. The builder never executes
+an import map, and JSON entry routes already name `entry`, so a second break in
+parity has no reason behind it. **Opaque JSON** — the browser silently ignores a
+malformed map, and this would be the only route field with no shape check.
+**Shape plus a URL check** — it copies the browser's resolution rules into the
+contract to catch mistakes the browser already warns about. **Amending only the
+contract** — `/contract` allows an addition the design doc does not imply, but
+the design would then trail the contract until the next `/reconcile`.
+Reversibility: cheap until implemented, because only documentation changes.
+Once shipped, removing the field is a breaking change to the public route types
+and the JSON schema.
+
 ## Open
 
 Staging only. Once an item becomes a GitHub issue, `/track` removes it from here.
