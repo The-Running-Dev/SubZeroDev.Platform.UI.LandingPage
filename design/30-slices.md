@@ -101,6 +101,8 @@ pin `0.4.0`.
 
 ### UI5 — Every caller reaches the same document writer
 
+**Status:** complete
+
 Delivers: for a consumer whose site reaches the builder some way other than
 `defineLandingPage` — a JSON adapter model, a plain configuration object, or a
 site composed from build-time data — pages that are checked as thoroughly as
@@ -138,6 +140,8 @@ specified.
 
 ### UI6 — Withdraw the two fields that only ever get validated
 
+**Status:** complete
+
 Delivers: for anyone reading the type definitions to work out what a route can
 do, two fields stop existing that never changed a generated page — a flag that
 claimed to make an entry route hydrate, and a repository URL on route metadata
@@ -166,6 +170,8 @@ Out of scope: `GenericLandingPageData.repositoryUrl` and the generic shell's
 and emitted. Do not touch them.
 
 ### UI7 — Site-wide stylesheets
+
+**Status:** complete
 
 Delivers: for a consumer whose CSS belongs to the site rather than to any one
 page — a font stack, a colour reset, a print sheet — one place to declare those
@@ -204,6 +210,8 @@ a per-route stylesheet link on an entry route, which the 2026-08-05 decision
 rejected because an entry route's CSS already travels through its module graph.
 
 ### UI8 — A site brings its own build steps
+
+**Status:** complete
 
 Delivers: for a consumer whose landing site is a React application, a
 development server where editing a component updates the page in place instead
@@ -261,6 +269,8 @@ entry module for a plugin to transform.
 
 ### UI9 — Look at the built site before shipping it
 
+**Status:** complete
+
 Delivers: for anyone about to trust the package with a site they already have, a
 way to open the finished pages in a browser and check them — the real built
 output, with its generated pages, fingerprinted asset names and copied public
@@ -313,6 +323,8 @@ implementation for adapter mode. Changing the adapter dev server, whose own
 route middleware is unaffected; only generic `dev`'s static serving moves.
 
 ### UI10 — The site you develop against is the site that ships
+
+**Status:** complete
 
 Delivers: for a consumer who keeps a published site model and a local adapter
 file side by side, a development server that shows the site the deploy will
@@ -378,6 +390,8 @@ filed defect. Any new exported name: `devAdapter` may gain what it needs to hold
 resolved configuration and a prefetched map, and no new module surface appears.
 
 ### UI11 — One containment check, and it follows symbolic links
+
+**Status:** complete
 
 Delivers: for anyone whose stylesheets, images or served files are reached
 through a symbolic link, a build that refuses to read outside the repository the
