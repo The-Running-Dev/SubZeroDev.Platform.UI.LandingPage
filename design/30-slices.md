@@ -434,6 +434,8 @@ path the three modules do not check today.
 
 ### UI12 — Tell the published deploy where the site will live
 
+**Status:** complete
+
 Delivers: for a consumer who deploys through the published GitHub Action or the
 reusable Pages workflow, a way to say where the site is going to live — the
 project subpath it will sit under, the address of its documentation, and its
