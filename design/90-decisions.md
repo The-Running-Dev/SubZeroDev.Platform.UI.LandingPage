@@ -1053,6 +1053,50 @@ Reversibility: cheap until implemented, because only documentation changes.
 Once shipped, removing the field is a breaking change to the public route types
 and the JSON schema.
 
+### 2026-12-15 — The import map: dev parity, no externals seam, promised bytes, and `integrity` admitted
+
+Context: the entry above left three questions for `/design`, and writing the
+design raised a fourth. The spike's host marks React as external so that the
+host and its gadgets share one copy, and an import map alone does not do that.
+Chosen: **`dev` emits the map identically.** The dev server already generates
+each document with the build's writer, and Vite (8.2) moves a declared map ahead
+of the first module script and preload it injects, in both commands, its
+development client included. Settled by reading the dev path and Vite's
+ordering hooks, not by asking. **No externals seam in #88.** The design states
+the limit: an entry that imports a mapped module itself still bundles its own
+copy, and marking it external today takes a plugin (**C23**). A host that
+composes runtime-loaded modules without importing the shared ones works fully.
+The seam is tracked as its own issue, #93. **The emitted bytes are
+promised.** The map is serialized as compact JSON in the declared value's
+JavaScript property order, with `<` escaped as `<` and nothing else
+changed, and that text is semver-governed. A consumer under a content security
+policy therefore computes the inline script's hash from what it declared. A
+static page cannot carry a nonce, and browsers do not support an external
+import-map file. JavaScript lists integer-like keys first, so "declared order"
+is the property order of the validated value, not of the source text.
+**`integrity` is admitted** beside `imports` and `scopes`, with the same
+string-to-string shape. It is the only way to put subresource integrity on a
+mapped module without a plugin. Browsers that do not support it ignore it.
+This supersedes the "only keys" sentence in the entry above.
+Rejected: **a build-only map** — `dev` would load modules the built page
+resolves differently, and the writer is already shared, so parity costs nothing.
+**Externals derived from the map's `imports` keys** — externals apply to the
+whole build, which has one Vite configuration over every entry, so a route that
+declares no map but imports the same module would load nothing at runtime. In
+`dev`, the dependency optimizer rewrites bare imports regardless. **A separate
+externals declaration in this amendment** — a second public interface in an
+amendment scoped to one, before any consumer has needed it. **Unspecified
+bytes** — a package upgrade that changes whitespace or key order would
+invalidate a deployed hash, and the page would fail only in the browser. **A
+hash the package emits** — a new output surface that the promised bytes make
+unnecessary. **`imports` and `scopes` only** — adding `integrity` later is a
+minor version, but a consumer that needs it now would have to wait or use a
+plugin.
+Reversibility: dev parity and `integrity`, cheap until shipped. No externals
+seam, cheap: the seam can be added later without breaking anything. The byte
+promise, expensive once shipped: changing the serialization breaks every hash a
+consumer has deployed, so it is a major version.
+
 ## Open
 
 Staging only. Once an item becomes a GitHub issue, `/track` removes it from here.
