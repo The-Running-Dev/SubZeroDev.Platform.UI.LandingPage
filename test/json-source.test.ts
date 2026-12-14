@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify, stripVTControlCharacters } from "node:util";
 import { afterEach, describe, expect, it } from "vitest";
+import { stop } from "./stop.js";
 
 const exec = promisify(execCallback);
 const roots: string[] = [];
@@ -62,20 +63,6 @@ async function deadPort(): Promise<number> {
   await new Promise<void>((resolve) => servers[0].close(() => resolve()));
   servers.length = 0;
   return port;
-}
-
-/**
- * Kills a child and waits for it to be gone. `kill()` only sends the signal, and
- * a process that is still exiting holds its cwd open — on Windows that fails the
- * fixture's removal with `EBUSY`.
- */
-async function stop(child: ChildProcess): Promise<void> {
-  if (child.exitCode !== null || child.signalCode !== null) return;
-  const exited = new Promise<void>((resolve) =>
-    child.once("exit", () => resolve()),
-  );
-  child.kill();
-  await exited;
 }
 
 afterEach(async () => {
