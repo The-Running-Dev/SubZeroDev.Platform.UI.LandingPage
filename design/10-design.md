@@ -39,6 +39,24 @@ would populate from another field is a field that silently changes a
 consumer's social card, which is why the optional fields are optional rather
 than defaulted.
 
+**Route import map.** An entry route's optional declaration of how the browser
+resolves bare module specifiers on that page, admitted on the TypeScript
+configuration and the JSON site model alike, and on no other route form. It has
+no identity of its own: it belongs to one route and is never shared, merged or
+inherited between routes, so two routes that want the same map each declare it.
+The consumer owns every specifier, URL and hash in it; the package owns only
+whether it has the shape of an import map — the three keys the platform defines
+(`imports`, `scopes`, `integrity`), each holding strings, `scopes` one level
+deeper, and nothing else — and where in the document it lands. It is neither
+derived from the bundle nor generated from what the entry imports, which is what
+keeps its content out of the package's public surface: the package promises to
+carry the map, never that the map is right. Its lifecycle is the route's:
+validated with the route, serialized once into that route's head, and held by
+nothing afterwards. The serialization is itself a promise rather than an
+implementation detail, because a page served under a content security policy
+can only authorize an inline map by hashing its exact bytes, and a static site
+has no per-response nonce to offer instead (`90-decisions.md`, 2026-12-15).
+
 **JSON site model** ([`src/data.ts`](../src/data.ts)). Persisted, versioned,
 authored elsewhere, read and never written. Its identity is the source id it
 resolves under in the public map. Its lifecycle is shorter than it looks: it is
@@ -108,20 +126,20 @@ that composes something. Each module's exposed surface, and the constraint each
 surface carries beyond its signature, is [`20-contract.md`](20-contract.md) § _Cross-module surface_; what
 follows is ownership and direction only.
 
-| Module                                          | Owns                                                                           | Depends on (in-package)                                                                |
-| ----------------------------------------------- | ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------- |
-| [`src/baseCss.ts`](../src/baseCss.ts)           | The semver-governed generic style surface (**C31**)                            | nothing                                                                                |
-| [`src/git.ts`](../src/git.ts)                   | The subprocess boundary, and collapsing every failure of it into one message   | nothing                                                                                |
-| [`src/staticServer.ts`](../src/staticServer.ts) | Serving a built tree: resolution, containment, content type                    | `paths`                                                                                |
-| [`src/merge.ts`](../src/merge.ts)               | The documentation-tree guard                                                   | nothing                                                                                |
-| [`src/paths.ts`](../src/paths.ts)               | Filesystem containment, symlinks resolved before comparing                     | nothing                                                                                |
-| [`src/route.ts`](../src/route.ts)               | The route grammar, the form discrimination, and uniqueness                     | type-only on `index`                                                                   |
-| [`src/index.ts`](../src/index.ts)               | The public type surface and the eager validation seam                          | `route`, re-exports `data`                                                             |
-| [`src/data.ts`](../src/data.ts)                 | The persisted schema and its strictness                                        | `route`, types from `index`                                                            |
-| [`src/changelog.ts`](../src/changelog.ts)       | Deriving entries from history, and escaping what a commit message can carry    | `git`                                                                                  |
-| [`src/generic.ts`](../src/generic.ts)           | The generic shell: rendering, sanitization, derived copy                       | `baseCss`, `git`, `data`, `paths`                                                      |
-| [`src/adapter.ts`](../src/adapter.ts)           | The single document writer, both Vite invocations, the guards over them        | `route`, `paths`, types from `index`                                                   |
-| [`src/cli.ts`](../src/cli.ts)                   | Flags, the precedence ladder, and every decision about which mode a site is in | `adapter`, `generic`, `data`, `changelog`, `merge`, `staticServer`, types from `index` |
+| Module                                          | Owns                                                                             | Depends on (in-package)                                                                |
+| ----------------------------------------------- | -------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| [`src/baseCss.ts`](../src/baseCss.ts)           | The semver-governed generic style surface (**C31**)                              | nothing                                                                                |
+| [`src/git.ts`](../src/git.ts)                   | The subprocess boundary, and collapsing every failure of it into one message     | nothing                                                                                |
+| [`src/staticServer.ts`](../src/staticServer.ts) | Serving a built tree: resolution, containment, content type                      | `paths`                                                                                |
+| [`src/merge.ts`](../src/merge.ts)               | The documentation-tree guard                                                     | nothing                                                                                |
+| [`src/paths.ts`](../src/paths.ts)               | Filesystem containment, symlinks resolved before comparing                       | nothing                                                                                |
+| [`src/route.ts`](../src/route.ts)               | The route grammar, the form discrimination, uniqueness, and the import-map shape | type-only on `index`                                                                   |
+| [`src/index.ts`](../src/index.ts)               | The public type surface and the eager validation seam                            | `route`, re-exports `data`                                                             |
+| [`src/data.ts`](../src/data.ts)                 | The persisted schema and its strictness                                          | `route`, types from `index`                                                            |
+| [`src/changelog.ts`](../src/changelog.ts)       | Deriving entries from history, and escaping what a commit message can carry      | `git`                                                                                  |
+| [`src/generic.ts`](../src/generic.ts)           | The generic shell: rendering, sanitization, derived copy                         | `baseCss`, `git`, `data`, `paths`                                                      |
+| [`src/adapter.ts`](../src/adapter.ts)           | The single document writer, both Vite invocations, the guards over them          | `route`, `paths`, types from `index`                                                   |
+| [`src/cli.ts`](../src/cli.ts)                   | Flags, the precedence ladder, and every decision about which mode a site is in   | `adapter`, `generic`, `data`, `changelog`, `merge`, `staticServer`, types from `index` |
 
 The graph is acyclic at runtime. It has two apparent cycles, both the same
 shape — `index` imports `route` for values while `route` imports `index` for
@@ -165,6 +183,16 @@ per-request server and a per-stylesheet loop must not re-resolve the same root
 on every call; both resolve both sides before comparing, which is the property
 that matters (`90-decisions.md`, 2026-08-19).
 
+**The import-map shape check has one owner, `route`, reached by both input
+surfaces.** It sits beside the form discrimination rather than in either surface
+because "an import map on a body route" is a form question, the same kind as a
+stylesheet on an entry route, and because a check written once per surface is
+the same drift the containment boundary exists to prevent. The JSON surface still
+owns its own strictness — an unknown route key is refused there before the shape
+check is reached — and the adapter writer owns placement. No module gains a
+dependency for this, and the generic writer never sees a map, since no generic
+route has an entry for one to serve.
+
 ## Control flow
 
 **Building a site.** Triggered by `build`, and reached identically by `check`,
@@ -183,6 +211,21 @@ inversion — a data-declaring adapter outranking the root model — is not an
 exception to that reasoning but an application of it, since such an adapter is
 that data's consumer rather than a competing description of the same site.
 
+An entry route that declares an import map reaches the same writer by the same
+path; nothing in the ladder knows a map exists. The writer emits it inline in the
+route's head, ahead of anything the package itself emits as a module, and the
+bundler then places its own module scripts and preload links after it — in build
+and in dev alike, Vite moves a declared map ahead of the first module script it
+injects, its development client included. That second half is the bundler's
+behaviour and not the package's, which is why the ordering is tested on both
+paths rather than assumed (below). The map shares modules only between code that
+leaves their specifiers bare: an entry that imports a mapped module itself is
+bundled with its own copy, because the package has no seam for marking a
+specifier external and a plugin that does so is subject to **C23**. A host page
+that composes runtime-loaded modules without importing the shared ones gets the
+whole benefit; one that imports them too does not, and that limit is stated
+rather than solved here (`90-decisions.md`, 2026-12-15).
+
 **Developing a site.** Triggered by `dev`, which resolves input mode through
 the same ladder `build` owns rather than a rule of its own — the ladder decides
 _which_ site, and the site's family then decides which server: an adapter-family
@@ -198,7 +241,9 @@ A Vite dev server holds the site root; the package's own route middleware
 registers ahead of Vite's built-ins because neither a route path nor a
 stylesheet href names a file on disk, so anything registered later would 404
 first (**C22**). Documents are generated per request by the same
-generator the build uses. A plain adapter's module is re-read per request, which
+generator the build uses, so a declared import map is emitted in development
+with the same content as in the built page — the same parity, for the same reason,
+as the runtime map. A plain adapter's module is re-read per request, which
 is what makes editing it take effect; a data-backed adapter is resolved once at
 startup instead, because re-resolving per request would refetch every declared
 source on every navigation. The retained cost of that is stated rather than
@@ -227,22 +272,26 @@ failed transiently looks like an exception to that and is not — re-running the
 build retries it, but the package neither retries internally nor labels the
 failure transient, because it cannot distinguish a flaky host from a wrong URL.
 
-| Dependency or boundary                               | What fails                                                                          | Detected by                                                                  | What the system does                                                                                                                                 | Residue                                                                                                                                      |
-| ---------------------------------------------------- | ----------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| Filesystem — reads, a declared stylesheet            | A site-wide stylesheet is unreadable or resolves outside the root                   | An explicit check before any write                                           | Ends the build naming the declaration                                                                                                                | None: every declared stylesheet is read and contained before anything is written (**C16**)                                                   |
-| Filesystem — reads, a generic asset or Markdown file | A local asset or Markdown reference is absent, broken, or resolves outside the root | The walk over the document's links, which copies each asset as it reaches it | Ends the build naming the declaration and the document it is in                                                                                      | A partially written output tree, already cleared of its predecessor. **C16**'s ordering is a stylesheet guarantee and does not extend here** |
-| Filesystem — writes                                  | The output directory cannot be written, or a write fails partway                    | The failing call                                                             | Ends the build                                                                                                                                       | A partially written output tree, already cleared of its predecessor                                                                          |
-| Network / JSON dependency                            | A declared build-time source cannot be fetched or does not validate                 | Resolution, before any artifact is written                                   | Ends the build — or, under `dev`, the startup; recovers only where `--fallback-source-id` opts in and the root model is the single failure (**C12**) | The resolution scratch directory is removed on every path                                                                                    |
-| Network — an auxiliary source                        | A source other than the root fails                                                  | Same                                                                         | Ends the build with no fallback, deliberately: a failure elsewhere says nothing about whether the root is sound                                      | Same                                                                                                                                         |
-| Adapter-declared sources                             | One or more of a data-backed adapter's sources is missing, non-build, or invalid    | Resolution                                                                   | Collects every failure, reports them in declaration order, and never runs composition (**C15**)                                                      | Same                                                                                                                                         |
-| Consumer adapter module                              | The module throws, or exports nothing usable                                        | Module load                                                                  | Ends the command naming the module and the two valid export forms                                                                                    | None                                                                                                                                         |
-| Consumer Vite plugins                                | A plugin redirects output, widens the sandbox, or disables its strictness           | Guards over both the merged and resolved config                              | Ends the run naming what was refused (**C19**–**C21**)                                                                                               | Whatever the build wrote before the guard fired                                                                                              |
-| Consumer Vite plugins — everything else              | A plugin rewrites emitted HTML or asset URLs                                        | **Nothing.** Stated, not enforced (**C23**)                                  | The output is the consumer's; the package's layout and head guarantees no longer hold                                                                | n/a                                                                                                                                          |
-| `git`                                                | The binary is absent, or the command fails                                          | The subprocess boundary                                                      | One message naming the remedy; the generic build catches it and continues without a repository link, `generate-changelog` does not                   | None                                                                                                                                         |
-| Socket bind                                          | The port is in use                                                                  | An asynchronous `'error'` event                                              | Reported as a message and a non-zero exit, because the event fires after the command's promise has settled                                           | None                                                                                                                                         |
-| Static server — a request                            | A path resolves outside the tree, will not decode, or names nothing                 | Resolution inside the server                                                 | 404 with no body detail; all three are indistinguishable to the client by design (**C6**)                                                            | None                                                                                                                                         |
-| `merge`                                              | The protected subtree changed under the copy                                        | Per-file digests taken before and after                                      | Ends the command (**C25**)                                                                                                                           | **A partially merged tree.** The guarantee is detection, not rollback                                                                        |
-| GitHub Pages                                         | The deploy fails                                                                    | The workflow                                                                 | Outside this package; the caller owns triggers and concurrency                                                                                       | Whatever Pages holds                                                                                                                         |
+| Dependency or boundary                               | What fails                                                                                                             | Detected by                                                                  | What the system does                                                                                                                                 | Residue                                                                                                                                      |
+| ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| Filesystem — reads, a declared stylesheet            | A site-wide stylesheet is unreadable or resolves outside the root                                                      | An explicit check before any write                                           | Ends the build naming the declaration                                                                                                                | None: every declared stylesheet is read and contained before anything is written (**C16**)                                                   |
+| Filesystem — reads, a generic asset or Markdown file | A local asset or Markdown reference is absent, broken, or resolves outside the root                                    | The walk over the document's links, which copies each asset as it reaches it | Ends the build naming the declaration and the document it is in                                                                                      | A partially written output tree, already cleared of its predecessor. **C16**'s ordering is a stylesheet guarantee and does not extend here** |
+| Filesystem — writes                                  | The output directory cannot be written, or a write fails partway                                                       | The failing call                                                             | Ends the build                                                                                                                                       | A partially written output tree, already cleared of its predecessor                                                                          |
+| Network / JSON dependency                            | A declared build-time source cannot be fetched or does not validate                                                    | Resolution, before any artifact is written                                   | Ends the build — or, under `dev`, the startup; recovers only where `--fallback-source-id` opts in and the root model is the single failure (**C12**) | The resolution scratch directory is removed on every path                                                                                    |
+| Network — an auxiliary source                        | A source other than the root fails                                                                                     | Same                                                                         | Ends the build with no fallback, deliberately: a failure elsewhere says nothing about whether the root is sound                                      | Same                                                                                                                                         |
+| Adapter-declared sources                             | One or more of a data-backed adapter's sources is missing, non-build, or invalid                                       | Resolution                                                                   | Collects every failure, reports them in declaration order, and never runs composition (**C15**)                                                      | Same                                                                                                                                         |
+| Consumer adapter module                              | The module throws, or exports nothing usable                                                                           | Module load                                                                  | Ends the command naming the module and the two valid export forms                                                                                    | None                                                                                                                                         |
+| Route declaration — an import map                    | A map carries a key the platform does not define or a non-string value, or is declared on a body route                 | Route validation, before any document is written                             | Ends the command naming the route and the offending key                                                                                              | Under `build`, an empty output directory: its predecessor was cleared before the declaration was read                                        |
+| Consumer import map — content                        | A specifier is wrong, a URL names nothing, a hash does not match, or the entry bundles its own copy of a mapped module | **Nothing.** No specifier is resolved and no URL is fetched                  | The page fails, or loads a module twice, in the browser                                                                                              | n/a                                                                                                                                          |
+| Content security policy                              | The served policy does not authorize the inline map                                                                    | Nothing at build; the browser refuses the map                                | Bare specifiers fail to resolve in the browser. The emitted bytes are a promise, so a hash the consumer computed survives a package upgrade          | n/a                                                                                                                                          |
+| Vite — map placement                                 | A bundler upgrade stops moving a declared map ahead of the module scripts it injects                                   | The package's own positive tests over built output and the dev response      | The package's release fails its tests; nothing reaches a consumer's build                                                                            | n/a                                                                                                                                          |
+| Consumer Vite plugins                                | A plugin redirects output, widens the sandbox, or disables its strictness                                              | Guards over both the merged and resolved config                              | Ends the run naming what was refused (**C19**–**C21**)                                                                                               | Whatever the build wrote before the guard fired                                                                                              |
+| Consumer Vite plugins — everything else              | A plugin rewrites emitted HTML or asset URLs                                                                           | **Nothing.** Stated, not enforced (**C23**)                                  | The output is the consumer's; the package's layout and head guarantees no longer hold                                                                | n/a                                                                                                                                          |
+| `git`                                                | The binary is absent, or the command fails                                                                             | The subprocess boundary                                                      | One message naming the remedy; the generic build catches it and continues without a repository link, `generate-changelog` does not                   | None                                                                                                                                         |
+| Socket bind                                          | The port is in use                                                                                                     | An asynchronous `'error'` event                                              | Reported as a message and a non-zero exit, because the event fires after the command's promise has settled                                           | None                                                                                                                                         |
+| Static server — a request                            | A path resolves outside the tree, will not decode, or names nothing                                                    | Resolution inside the server                                                 | 404 with no body detail; all three are indistinguishable to the client by design (**C6**)                                                            | None                                                                                                                                         |
+| `merge`                                              | The protected subtree changed under the copy                                                                           | Per-file digests taken before and after                                      | Ends the command (**C25**)                                                                                                                           | **A partially merged tree.** The guarantee is detection, not rollback                                                                        |
+| GitHub Pages                                         | The deploy fails                                                                                                       | The workflow                                                                 | Outside this package; the caller owns triggers and concurrency                                                                                       | Whatever Pages holds                                                                                                                         |
 
 Two of those rows are the design's real positions rather than incidental
 behaviour, and both are the same position twice. **Silence is the failure being
@@ -255,6 +304,14 @@ claimed away**: a build that fails after clearing its output, and a merge that
 fails after copying, both leave a tree behind. Neither is transactional, and
 saying so is what stops a future reader assuming a rollback that is not there.
 
+The import-map content row is the one place the first position is knowingly not
+taken, and the reason is that the check it would need cannot be made honestly. A
+map's URLs commonly name modules another build produces, another origin serves,
+or a deployment has not published yet; resolving them at build time would refuse
+sites that are correct when served, and a check that refuses correct sites gets
+turned off. So the package carries the map, says it has not looked inside it, and
+leaves correctness to the page that loads it.
+
 ## Concurrency and ordering
 
 **Within one invocation, nothing this package does is concurrent, and what
@@ -266,7 +323,7 @@ on the event loop — which is why the static server's request handler is the on
 promise this package deliberately does not await — and the bundler parallelises
 internally within a build the package has already serialised around.
 
-Ordering, by contrast, does real work, and in five places it _is_ the
+Ordering, by contrast, does real work, and in six places it _is_ the
 enforcement mechanism rather than an implementation detail:
 
 - **Every stylesheet is read and contained before anything is written.** That
@@ -282,6 +339,13 @@ enforcement mechanism rather than an implementation detail:
 - **Site-wide stylesheet links precede a route's own**, in declaration order, so
   the narrower declaration wins the cascade (**C17**). This one is a public
   promise, not just an internal sequence.
+- **A declared import map precedes every module script and module preload in
+  the document**, because a map that arrives after module loading has begun is
+  either rejected or, where a browser merges maps, too late to retarget what
+  has already resolved. Enforcement is split: the writer emits the map
+  ahead of anything the package itself emits as a module, and the bundler moves
+  it ahead of what it injects. The second half belongs to a dependency, which is
+  why the order is asserted over both built output and a development response.
 
 Two ordering hazards are known and unguarded. **Nothing serialises two
 invocations against the same output directory** — no lock, no marker, and no
@@ -350,15 +414,50 @@ the three properties that decide whether the built site runs at all, and the
 ones a reader is least likely to check twice
 (`90-decisions.md`, 2026-08-19).
 
+**A closed head with one named seam, or an open one.** Chosen: an entry route may
+declare an import map and nothing else, carried by the package's own writer, so
+the static-head guarantee survives the one addition a runtime-composed page
+needs. Rejected: an arbitrary head seam, which would answer every future request
+at once and leave the head unverifiable, with consumer markup outside the
+escaping guarantee; a map the package generates from the bundle, which would make
+the map's content the package's public surface; and leaving consumers to add the
+map through a plugin, which is exactly the route **C23** says forfeits the head.
+Also rejected: the TypeScript surface only, on the plugin precedent — the
+precedent does not transfer, because the builder never executes a map, and the
+JSON model already names an entry module (`90-decisions.md`, 2026-12-15).
+
+**Check a map's shape, or its meaning.** Chosen: shape only — the platform's
+three keys, strings throughout, unknown keys refused. Rejected: an opaque value,
+which would carry a misspelt key into production where the browser ignores it
+silently; and resolving specifiers or URLs, for the reason the failure-modes
+section gives (`90-decisions.md`, 2026-12-15).
+
+**The map alone, or the map with a way to keep specifiers bare.** Chosen: the map
+alone, with the limit stated — an entry that imports a mapped module itself
+still bundles its own copy. Rejected: deriving externals from the map's keys,
+which would apply build-wide and so break a route that declares no map but
+imports the same module; and a separate externals declaration, which is a second
+public interface in an amendment scoped to one, and whose need has not yet been
+shown by a consumer; it is tracked as #93 (`90-decisions.md`, 2026-12-15).
+
+**Promise the emitted bytes, or leave them unspecified.** Chosen: the map's
+serialization is semver-governed, so a consumer can compute its policy hash from
+what it declared. Rejected: an unspecified serialization, under which a package
+upgrade can invalidate a deployed policy with no build error — the silent
+failure this package exists to avoid; and a hash the package emits, which is a
+new output surface the seam does not otherwise need. A nonce was never an
+option: a static page has no response to generate one per
+(`90-decisions.md`, 2026-12-15).
+
 ## Open questions
 
-None. The three this rewrite raised were put to the owner and answered the same
-day; each is logged in [`90-decisions.md`](90-decisions.md) with its rejected
-alternatives, and the design above states the decided behaviour rather than the
-question. All three are now in the tree — `dev` resolves through the ladder and
-emits the prefetched map (UI10), containment has one owner that follows symbolic
-links (UI11), and `--base-path` reaches both generic forms (#63). The one place the base-path
-failure still occurs is the GitHub delivery surface, which forwards no CLI flag;
-[`20-contract.md`](20-contract.md) now specifies the named inputs that close it
-(**C34**, **C35**) and marks both _decided, not yet in the tree_ pending the
-slice issue #60 tracks.
+None. The forks this rewrite raised — whether the map needs a companion seam for
+bare specifiers, how a page under a content security policy authorizes it, and
+which of the platform's keys are admitted — were put to the owner and answered
+the same day, and whether `dev` emits the map was settled by reading the dev
+path, which runs the same writer. Each is logged in
+[`90-decisions.md`](90-decisions.md) with its rejected alternatives, and the
+design above states the decided behaviour rather than the question. The import
+map is _decided, not yet in the tree_: [`20-contract.md`](20-contract.md) states
+none of it until `/contract` amends it, and no code carries it until a slice
+does.
