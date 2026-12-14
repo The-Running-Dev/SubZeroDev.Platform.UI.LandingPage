@@ -25,7 +25,7 @@ jobs:
     uses: The-Running-Dev/GitHub-ActionTemplates/.github/workflows/pages.yml@v1
     with:
       working-directory: docs
-      node-version: '22'
+      node-version: "22"
       # generate-changelog reads first-parent history for the whole repo.
       fetch-depth: 0
       output: build

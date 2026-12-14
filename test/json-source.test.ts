@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { promisify } from "node:util";
+import { promisify, stripVTControlCharacters } from "node:util";
 import { afterEach, describe, expect, it } from "vitest";
 
 const exec = promisify(execCallback);
@@ -78,7 +78,10 @@ afterEach(async () => {
 /**
  * Spawns `dev` and resolves the URL it prints. An adapter site's `dev` is a Vite
  * server, which announces `localhost` rather than the loopback literal the
- * static-server path prints, so this accepts either.
+ * static-server path prints, so this accepts either. Vite colours that line even
+ * when stdout is a pipe (always on Windows, and whenever `CI` is set), splitting
+ * the port from the host with escape codes, so the output is matched with them
+ * stripped.
  */
 async function spawnDev(
   root: string,
@@ -94,7 +97,9 @@ async function spawnDev(
   const base = await new Promise<string>((resolvePromise, reject) => {
     const scan = (chunk: Buffer): void => {
       output += chunk.toString("utf8");
-      const match = output.match(/http:\/\/(?:localhost|127\.0\.0\.1):\d+/);
+      const match = stripVTControlCharacters(output).match(
+        /http:\/\/(?:localhost|127\.0\.0\.1):\d+/,
+      );
       if (match) resolvePromise(match[0]);
     };
     child.stdout?.on("data", scan);
