@@ -13,7 +13,20 @@ export default defineConfig([
   // (spikes/composable-gadgets/README.md). Its sources are not the package's
   // and are never published; linting them here would only assert this
   // repository's rules against code written to answer a design question.
-  { ignores: ["docs/build/", "docs/.docusaurus/", ".claude/", "spikes/"] },
+  // Every directory .gitignore names is listed for the same reason, and
+  // test/lint-ignores.test.ts fails if the two drift. A bare "dist/" here would
+  // match only the root, so the any-depth patterns need the leading "**/".
+  {
+    ignores: [
+      "**/dist/",
+      "**/coverage/",
+      "**/.szd-tmp-*/",
+      "docs/build/",
+      "docs/.docusaurus/",
+      ".claude/",
+      "spikes/",
+    ],
+  },
   ...tseslint.configs.recommended,
   {
     files: ["src/**/*.ts", "test/**/*.ts"],

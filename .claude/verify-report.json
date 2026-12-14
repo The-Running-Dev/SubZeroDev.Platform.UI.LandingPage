@@ -3,42 +3,32 @@
     {
       "name": "format:check",
       "status": "Passed",
-      "detail": "prettier --check . — All matched files use Prettier code style!"
+      "detail": "prettier --check . — all matched files use Prettier code style."
     },
     {
       "name": "lint",
-      "status": "Failed",
-      "detail": "eslint . — 722 problems (722 errors, 0 warnings), all inside spikes/composable-gadgets/dist/**/*.js (generated bundles). Identical count (722) on this branch's base commit before this PR's changes — confirmed with git stash. Pre-existing, tracked as issue #72 (npm run lint fails on generated bundles: eslint.config.js names no dist/ ignore). No error under src/, test/, action.yml, or the workflows this PR touches."
+      "status": "Passed",
+      "detail": "eslint . — no errors. A bundle under a nested dist/ also lints clean."
     },
     {
       "name": "typecheck",
       "status": "Passed",
-      "detail": "tsc --noEmit — no output, no errors."
+      "detail": "tsc --noEmit — no errors."
     },
     {
       "name": "build",
       "status": "Passed",
-      "detail": "tsc -p tsconfig.json && chmod dist/cli.js 0o755 — no output, no errors."
+      "detail": "npm run build — no errors."
     },
     {
       "name": "test",
-      "status": "Passed",
-      "detail": "vitest run — Test Files 11 passed (11), Tests 125 passed (125), including the 13 new tests in test/delivery.test.ts covering action.yml and deploy-pages.yml."
+      "status": "Failed",
+      "detail": "vitest run on Windows — Test Files 5 failed | 7 passed (12), Tests 16 failed | 111 passed (127). 7x 'Error: EPERM: operation not permitted, symlink', 8x 'Error: EBUSY: resource busy or locked, rmdir', 1x 'Command failed: tar ... tar (child): Cannot connect to C: resolve failed'. None of these files are changed by this PR."
     },
     {
       "name": "pack:check",
       "status": "Passed",
-      "detail": "npm pack --dry-run — packed subzerodev-platform-ui-landing-page-0.5.0.tgz, 33 files, 40.3 kB package size, no errors."
-    },
-    {
-      "name": "git diff --check",
-      "status": "Passed",
-      "detail": "git diff --check — exit 0, no whitespace errors."
-    },
-    {
-      "name": "tools/*.Tests.ps1",
-      "status": "Passed",
-      "detail": "Invoke-Pester -Path tools -Output Detailed -PassThru — Tests Passed: 113, Failed: 0, Skipped: 0, NotRun: 0, Duration 00:00:48.75."
+      "detail": "npm pack --dry-run — succeeded."
     }
   ]
 }
