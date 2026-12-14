@@ -1,4 +1,8 @@
-import { exec as execCallback, spawn } from "node:child_process";
+import {
+  exec as execCallback,
+  spawn,
+  type ChildProcess,
+} from "node:child_process";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
@@ -9,7 +13,7 @@ import { afterEach, describe, expect, it } from "vitest";
 const exec = promisify(execCallback);
 const roots: string[] = [];
 const servers: Server[] = [];
-const children: Array<{ kill: () => void }> = [];
+const children: ChildProcess[] = [];
 
 const cli = join(process.cwd(), "src", "cli.ts");
 // A bare `--import tsx` resolves as a normal module specifier, which Node looks up from the
@@ -60,8 +64,22 @@ async function deadPort(): Promise<number> {
   return port;
 }
 
+/**
+ * Kills a child and waits for it to be gone. `kill()` only sends the signal, and
+ * a process that is still exiting holds its cwd open — on Windows that fails the
+ * fixture's removal with `EBUSY`.
+ */
+async function stop(child: ChildProcess): Promise<void> {
+  if (child.exitCode !== null || child.signalCode !== null) return;
+  const exited = new Promise<void>((resolve) =>
+    child.once("exit", () => resolve()),
+  );
+  child.kill();
+  await exited;
+}
+
 afterEach(async () => {
-  for (const child of children.splice(0)) child.kill();
+  await Promise.all(children.splice(0).map(stop));
   await Promise.all(
     servers.splice(0).map(
       (server) =>
@@ -113,6 +131,23 @@ async function spawnDev(
 }
 
 describe("JSON source resolution", () => {
+  it("waits for a spawned process to exit before teardown removes its directory", async () => {
+    const root = await mkdtemp(join(tmpdir(), "szd-json-source-"));
+    roots.push(root);
+    const child = spawn(
+      process.execPath,
+      ["-e", "setInterval(() => {}, 1000)"],
+      {
+        cwd: root,
+      },
+    );
+    children.push(child);
+    await new Promise<void>((resolve) => child.once("spawn", () => resolve()));
+    await stop(child);
+    expect(child.exitCode !== null || child.signalCode !== null).toBe(true);
+    await rm(root, { recursive: true });
+  });
+
   it("builds one model identically from a local file and from a URL", async () => {
     const port = await serve(model);
     const remote = await fixture(
