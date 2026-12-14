@@ -997,6 +997,23 @@ script rather than embedded in YAML.
 Reversibility: cheap. Reverting the one commit restores the hand-written
 workflow; nothing outside this repository depends on it.
 
+### 2026-12-14 — Pull requests run `npm run check` through the shared library
+
+Context: after the Pages workflow moved to the shared library, the only check on
+a pull request was the site build. Nothing ran the repository's own gate, and a
+Prettier failure in `.github/workflows/pages.yml` reached `main` unnoticed
+(issue #82).
+Chosen: `.github/workflows/ci.yml` calls the library's `node-ci.yml@v1` with
+`scripts: check` on Node 22, Ubuntu only, on pull requests and pushes to `main`.
+Rejected: **adding the gate as a job inside `pages.yml`** — that workflow is
+deploy policy, and a test failure would then read as a deploy failure. **A
+hand-written job** — the library already does the checkout, Node setup and
+install, and the Pages workflow already depends on it at `@v1`. **A Windows
+matrix entry** — the suite has known Windows-only failures (symlink permissions,
+locked temp folders); adding one would make every pull request red for reasons
+unrelated to the change.
+Reversibility: cheap. Deleting the one workflow file removes it.
+
 ## Open
 
 Staging only. Once an item becomes a GitHub issue, `/track` removes it from here.

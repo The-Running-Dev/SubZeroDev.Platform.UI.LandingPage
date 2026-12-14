@@ -1,0 +1,28 @@
+name: CI
+
+# Runs the repository's own gate, `npm run check` (format, lint, typecheck, build, tests and a
+# pack dry run), on every pull request and on main, through the shared library's node-ci.yml.
+# Its `Result` job is the one check to require. See design/90-decisions.md.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    permissions:
+      contents: read
+    uses: The-Running-Dev/GitHub-ActionTemplates/.github/workflows/node-ci.yml@v1
+    with:
+      # package.json engines requires >=22.12.0.
+      node-versions: '["22"]'
+      scripts: check
+      cache: npm
