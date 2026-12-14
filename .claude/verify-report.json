@@ -8,7 +8,7 @@
     {
       "name": "lint",
       "status": "Passed",
-      "detail": "eslint . — no errors. A bundle under a nested dist/ also lints clean."
+      "detail": "eslint . — no errors."
     },
     {
       "name": "typecheck",
@@ -23,7 +23,7 @@
     {
       "name": "test",
       "status": "Failed",
-      "detail": "vitest run on Windows — Test Files 5 failed | 7 passed (12), Tests 16 failed | 111 passed (127). 7x 'Error: EPERM: operation not permitted, symlink', 8x 'Error: EBUSY: resource busy or locked, rmdir', 1x 'Command failed: tar ... tar (child): Cannot connect to C: resolve failed'. None of these files are changed by this PR."
+      "detail": "vitest run on Windows — Test Files 4 failed | 8 passed (12), Tests 10 failed | 118 passed (128). 7x 'Error: EPERM: operation not permitted, symlink', 2x 'Error: EBUSY: resource busy or locked, rmdir' on szd-preview-* directories, 1x 'Error: Command failed: tar -xzf' in packed mode. No failure in test/json-source.test.ts, the only file this PR changes."
     },
     {
       "name": "pack:check",
