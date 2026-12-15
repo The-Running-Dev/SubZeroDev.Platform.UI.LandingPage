@@ -1097,6 +1097,87 @@ seam, cheap: the seam can be added later without breaking anything. The byte
 promise, expensive once shipped: changing the serialization breaks every hash a
 consumer has deployed, so it is a major version.
 
+### 2026-12-15 — The import map's serialization escapes `<` as `\u003c` and `%` as `\u0025`
+
+Context: the red-team review of the #88 design
+(`design/redteam/2026-12-15-10-design.md`, F1 and F9). **F9:** the entry above
+prints the escape for `<` as `<` itself, which is no escape at all, while the
+entry before it and the code for **C9** use the six characters `\u003c`. **F1:**
+Vite replaces `%NAME%` in any HTML it transforms when the name is one of its
+environment keys. Run against Vite 8.2.0, a map key `pkg-%MODE%` became
+`pkg-production` in a build and `pkg-development` in the dev server, so the
+promised bytes did not hold and the two commands disagreed.
+Chosen: the map is compact JSON in the declared value's JavaScript property
+order, with every `<` written as the six characters `\u003c`, every `%` written
+as the six characters `\u0025`, and nothing else changed. That text is
+semver-governed, and a consumer computing a policy hash applies both escapes.
+Both are JSON string escapes, so the browser parses the declared value. In the
+same run the escaped map came through the build and the dev server byte for byte.
+This corrects the serialization sentence in the entry above and replaces its
+"nothing else changed"; the rest of that entry stands.
+Rejected: **inserting the map after Vite's replacement pass** — the promise would
+rest on the order of a dependency's HTML hooks. **Refusing a map that contains
+`%`** — percent-encoded URLs are valid, and the check is shape only. **Escaping
+only tokens that match a Vite key** — the keys depend on the mode and on the
+consumer's environment files, so the bytes would too. **Withdrawing the byte
+promise** — a consumer's policy hash would depend on Vite's environment, and one
+map would still mean different things in the two commands.
+Reversibility: cheap until shipped. Expensive after that: changing the
+serialization breaks every hash a consumer has deployed, so it is a major
+version.
+
+### 2026-12-15 — The local servers redirect a page URL without its trailing slash
+
+Context: red-team finding F5 on the #88 design. `/alpha` and `/alpha/` both
+return the page in `dev` and `preview`, with no redirect. A browser resolves a
+relative import-map address against the document's URL, so `./shared/react.js`
+names `/shared/react.js` from one and `/alpha/shared/react.js` from the other.
+GitHub Pages answers the first form with a 301 to the second.
+Chosen: the adapter dev server and the shared static server redirect a page URL
+without its trailing slash to the form with it. The redirect keeps the query. It
+is temporary, because a browser can cache a permanent one and apply it to another
+site served later on the same local port. It is issued only where the slash form
+would return a document, and only after containment is decided, so **C6** is
+unchanged. Its target is always a path on the same origin: `//alpha` must not
+produce a `Location` that a browser reads as the host `alpha`. This applies to
+every site, not only to routes that declare a map, because every relative address
+has the same fault.
+This supersedes one part of the 2026-08-19 static-server entry: a directory URL
+without its slash is now redirected rather than answered with `index.html`. Its
+reason, that the servers agree about one URL, is kept, since all of them change
+together. Its pathname, decoding, containment and content-type parts stand.
+Rejected: **documenting the difference and changing nothing** — a map could work
+locally and fail when deployed, or the reverse, with no error from the package.
+**Refusing relative addresses in a map** — it rejects valid maps, goes past the
+shape-only check, and leaves other relative links wrong. **A permanent redirect**
+— it matches GitHub Pages more closely, for the caching cost above.
+Reversibility: cheap. It is local server behaviour and no declared field. A
+client that does not follow redirects sees a different response.
+
+### 2026-12-15 — Vite is declared at an exact version
+
+Context: red-team finding F6 on the #88 design. The design says a Vite upgrade
+that stops moving the import map fails this package's tests and reaches no
+consumer. `package.json` declares a caret range, and a published package does not
+carry its lockfile, so a fresh install can take a Vite those tests never ran
+against. The composite action installs with `npx` and no lockfile, so it resolves
+Vite again on a fresh runner.
+Chosen: `package.json` declares Vite at the one exact version the release was
+tested with, as it already does for `subzerodev-data-json`. An upgrade is then a
+change in this repository that has to pass the placement and byte tests over both
+the built page and the dev response. The manifest change lands with the #88 slice.
+The limit is stated: a consumer that overrides the version, or a plugin that
+rewrites the HTML (**C23**), is outside the guarantee.
+Rejected: **keeping the range and correcting the claim** — consumers would carry
+a risk this package can remove. **Keeping the range and checking each build's
+output** — it turns a Vite regression into a consumer's failed build, needs a
+second check for `dev`, and refuses a plugin that edits the map on purpose. **The
+pin and the check together** — the check would cover only overrides and plugins,
+which are already the consumer's own.
+Reversibility: cheap. Widening the range again is a one-line change. The running
+cost is that every Vite fix, a security fix included, needs a release of this
+package, and a site with its own Vite may install two copies.
+
 ## Open
 
 Staging only. Once an item becomes a GitHub issue, `/track` removes it from here.
