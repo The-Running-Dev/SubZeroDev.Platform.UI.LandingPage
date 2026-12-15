@@ -364,7 +364,9 @@ export async function buildAdapterConfig(
         html(route, siteRoot, styleHrefs, filteredMap(route, runtimeSourceMap)),
         "utf8",
       );
-      input[output.replaceAll("/", "_").replace(/\.html$/, "")] = entryFile;
+      // The key must stay injective in the route path: folding `/` to `_` made
+      // `/alpha_beta/` and `/alpha/beta/` share one key, so one page vanished.
+      input[output.replace(/\.html$/, "")] = entryFile;
     }
     await viteBuild({
       root: siteRoot,
