@@ -65,6 +65,39 @@ describe("custom adapter", () => {
     ).toContain("Roadmap");
   });
 
+  it("writes a page for /alpha_beta/ beside /alpha/beta/ rather than collapsing them (#95)", async () => {
+    const root = await mkdtemp(join(tmpdir(), "szd-adapter-"));
+    roots.push(root);
+    const site = join(root, "site");
+    await mkdir(join(site, "src"), { recursive: true });
+    const route = (path: string, entry: string, title: string) =>
+      `{ path: "${path}", entry: "${entry}", metadata: { title: "${title}", description: "${title} page" } }`;
+    await writeFile(
+      join(site, "landing.config.ts"),
+      `export default { routes: [ ${route("/", "src/main.ts", "Home")}, ${route("/alpha_beta/", "src/underscore.ts", "Underscore")}, ${route("/alpha/beta/", "src/nested.ts", "Nested")} ] };`,
+      "utf8",
+    );
+    for (const [file, text] of [
+      ["main.ts", "home"],
+      ["underscore.ts", "underscore"],
+      ["nested.ts", "nested"],
+    ]) {
+      await writeFile(
+        join(site, "src", file),
+        `document.querySelector('#root')!.textContent = '${text}';`,
+        "utf8",
+      );
+    }
+    const outDir = join(site, "dist");
+    await buildAdapter(root, "site/landing.config.ts", outDir);
+    expect(
+      await readFile(join(outDir, "alpha_beta", "index.html"), "utf8"),
+    ).toContain("<title>Underscore</title>");
+    expect(
+      await readFile(join(outDir, "alpha", "beta", "index.html"), "utf8"),
+    ).toContain("<title>Nested</title>");
+  });
+
   it("omits optional static-head elements rather than inventing defaults", async () => {
     const root = await mkdtemp(join(tmpdir(), "szd-adapter-"));
     roots.push(root);
