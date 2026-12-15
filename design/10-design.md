@@ -35,7 +35,7 @@ the cost of that choice is that "neither form" and "both forms" are
 representable and must be rejected at validation (**C3**) rather than being
 unrepresentable.
 
-**Route metadata.** Purely declarative, and the one entity where _absence_ is
+**Route metadata.** Purely declarative, and an entity where _absence_ is
 the meaningful state: no field is derived, defaulted or inferred, so an absent
 declaration emits no element rather than a guessed one. A field the package
 would populate from another field is a field that silently changes a
@@ -498,6 +498,6 @@ settled above. Each is logged in
 [`90-decisions.md`](90-decisions.md) with its rejected alternatives, and the
 design above states the decided behaviour rather than the question. The import
 map is _decided, not yet in the tree_: [`20-contract.md`](20-contract.md) states
-none of it until `/contract` amends it, and no code carries it until a slice
-does. The trailing-slash redirect and the exact bundler version stand the same
-way: decided here, and not yet what the code does.
+it under that label (**C36**–**C38**), and no code carries it until a slice does.
+The trailing-slash redirect (**C39**) and the exact bundler version (**C40**)
+stand the same way: decided here, and not yet what the code does.

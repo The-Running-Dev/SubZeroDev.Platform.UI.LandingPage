@@ -38,7 +38,7 @@ generated document emits both unconditionally; every other field is emitted only
 when declared. The package invents no defaults — an absent `openGraph` produces
 no `og:` element rather than one derived from `title`, and this is the whole
 reason the optional fields are optional rather than defaulted. Absence is the
-meaningful state here, and it is the only entity where that is true. Two fields
+meaningful state here, as it is for a route's import map below. Two fields
 were withdrawn deliberately and must not return by accident: `hydrate` on an
 entry route and `repositoryUrl` on metadata, both of which validated without
 ever changing a generated page (`90-decisions.md`, 2026-08-15).
@@ -51,7 +51,41 @@ literal that never imported this package is classified exactly as one built by
 "both forms" are both representable, so they are rejected at validation
 (**C3**) rather than being unrepresentable. `stylesheet` is meaningful only on
 the body form; on the entry form it is an error rather than an ignored field
-(**C4**).
+(**C4**). `importMap` is the mirror of it, meaningful only on the entry form and
+an error on the body form (**C36**).
+
+**Route import map** (`LandingPageImportMap`; _decided, not yet in the tree_, and
+to be declared in `src/index.ts`). `LandingPageEntryRoute` gains one optional
+field, `importMap?: LandingPageImportMap`, and `LandingPageDataRoute` gains it by
+derivation rather than by a second declaration. `LandingPageBodyRoute` does not
+change.
+
+```ts
+export type LandingPageImportMap = {
+  readonly imports?: Readonly<Record<string, string>>;
+  readonly scopes?: Readonly<Record<string, Readonly<Record<string, string>>>>;
+  readonly integrity?: Readonly<Record<string, string>>;
+};
+```
+
+The type is a claim about shape and about nothing else. The consumer owns every
+specifier, URL and hash in the map; the package never resolves a specifier,
+fetches a URL or checks a hash, so a map that validates may still fail in the
+browser. What the declaration cannot state:
+
+- A field or key whose value is `undefined` is absent. `null` is a value, and is
+  refused.
+- An absent `importMap` emits no element. An empty one, `{}`, is declared, and
+  emits an element holding `{}`.
+- Property order is data. It is the order of the validated value, where
+  JavaScript lists integer-like keys first, and it reaches the emitted bytes
+  (**C37**). Nothing between declaration and emission may sort, copy into a new
+  order, or normalise the map.
+- The map belongs to one route. It is never shared, merged or inherited between
+  routes, and the package never derives or generates one.
+- A map does not stop the bundler from bundling. An entry that itself imports a
+  mapped module still ships its own copy, and the package has no seam that
+  prevents it (#93). A plugin that does so is under **C23**.
 
 **Site configuration** (`LandingPageConfig`, `src/index.ts`). Exactly one exists
 per invocation. It is never named, never addressed and never persisted, so it
@@ -120,6 +154,13 @@ any other; an unsupported `version` ends the build. This is a constraint rather
 than an absence — a package that silently accepted a version it did not
 understand would be the quiet staleness this design exists to refuse.
 
+_A new optional field stays inside `version: 1`._ The route `importMap` is one
+(_decided, not yet in the tree_: today it is refused as an unknown field). Every
+existing model stays valid unchanged. A model that declares the field and reaches
+a package released before it ends that build (**C30**), which is the strictness
+above doing its job, so a publisher adds the field only after its consumers have
+upgraded.
+
 **The public source map.** Owned by `subzerodev-data-json`, not by this package,
 which reads it through `readSourceMap` and parses no YAML and fetches no JSON
 itself. Its identity is a path plus per-entry ids. Two constraints exist here
@@ -148,6 +189,19 @@ prefetched map — build-time entries hold their resolved payload, not the path 
 URL the public map declared — which is why it exists only where a prefetch has
 run (**C10**). A consumer entry that reads it must tolerate its absence, the
 same tolerance a body or generic route already requires.
+
+**The emitted import-map element.** _Decided, not yet in the tree; no document
+carries one today._ One inline `<script type="importmap">` in the head of an entry
+route that declares a map, and in no other document. Both the element and its text
+are public contract. The text is promised byte for byte (**C37**), because a page
+under a content security policy authorises an inline script by the hash of its
+exact text, and a static page has no response to carry a nonce. A consumer
+computes that hash from what it declared, applying both escapes; the package emits
+no hash and no nonce, and detects nothing where a policy does not authorise the
+map. Its position is promised only against module loading (**C38**): where it sits
+among the metadata, icon and stylesheet elements may change in any release.
+_Migration story: none is possible for a deployed hash, which is why changing the
+serialization takes a major version (`90-decisions.md`, 2026-12-15)._
 
 **The generic DOM and CSS surface.** Emitted by
 [`src/baseCss.ts`](../src/baseCss.ts) and
@@ -179,6 +233,14 @@ Declared by [`package.json`](../package.json): one `.` export resolving to
 - `validateLandingPageData` accepts `unknown` and must keep accepting it. A
   narrower parameter type would let a caller's assertion stand in for the
   validation, which is the one thing this function exists to prevent.
+- `LandingPageImportMap` is exported beside the route types, so that a consumer
+  can annotate a map it composes outside a route literal. It adds no function:
+  `defineLandingPage` and `validateLandingPageData` are the two ways in, and both
+  reach the one check (**C36**). _Decided, not yet in the tree._
+- The `vite` dependency is declared at one exact version and not as a range
+  (**C40**). A consumer that overrides it is outside **C37** and **C38**, which
+  rest on that version's behaviour. _Decided, not yet in the tree: today it is a
+  caret range._
 
 ### CLI
 
@@ -226,6 +288,14 @@ generic-family site is built and served statically. Before UI10 `dev` tested for
 an adapter file first and never read the map when a plain adapter was present,
 so a repository holding both served one site locally and shipped another
 (`90-decisions.md`, 2026-08-19).
+
+**`dev` and `preview` redirect a page URL that lacks its trailing slash.**
+It goes to the form with the slash, on either server and for every site, whether
+or not a route declares a map (**C39**). A relative address resolves against the
+document's URL, so a page answered at both gives each relative address two
+meanings. A client of either server that does not follow redirects sees a
+response it did not see before. _Decided, not yet in the tree: today both servers
+answer the form without the slash with the page itself._
 
 **`preview` reads past `--adapter` and `--source-map`.** Every other input flag
 it forwards, so `preview` and `build` given the same flags describe the same
@@ -302,11 +372,11 @@ constraint each surface carries beyond its signature.
 
 | Module                                          | Surface                                                                                                       | The constraint that is not in the signature                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`src/route.ts`](../src/route.ts)               | `assertRoutePath`, `assertRoute`, `assertUniquePaths`, `isBodyRoute`                                          | Every caller that can reach the write path must call these; the write path calls them again regardless (**C1**–**C4**)                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| [`src/adapter.ts`](../src/adapter.ts)           | `html`, `buildAdapterConfig`, `buildAdapter`, `devAdapter`, `hasAdapter`, `loadAdapterExport`, `isDataBacked` | `html` is exported for direct testing, not for consumers. `buildAdapterConfig` is the single document writer every custom-adapter route form and input mode reaches (**C27**)                                                                                                                                                                                                                                                                                                                                                                |
+| [`src/route.ts`](../src/route.ts)               | `assertRoutePath`, `assertRoute`, `assertUniquePaths`, `isBodyRoute`                                          | Every caller that can reach the write path must call these; the write path calls them again regardless (**C1**–**C4**). `assertRoute` is also the one owner of the import-map check, on an unchanged signature: neither input surface holds a copy (**C36**; _decided, not yet in the tree_)                                                                                                                                                                                                                                                 |
+| [`src/adapter.ts`](../src/adapter.ts)           | `html`, `buildAdapterConfig`, `buildAdapter`, `devAdapter`, `hasAdapter`, `loadAdapterExport`, `isDataBacked` | `html` is exported for direct testing, not for consumers. `buildAdapterConfig` is the single document writer every custom-adapter route form and input mode reaches (**C27**). `html` serializes and places a declared import map for `build` and `dev` alike, reading it from the route, so its signature does not change (**C37**, **C38**; _decided, not yet in the tree_)                                                                                                                                                                |
 | [`src/generic.ts`](../src/generic.ts)           | `buildGeneric`, `buildGenericData`, `GenericOptions`                                                          | Two entry points, one `documentHtml` — the legacy and JSON generic forms may not drift on markup (**C27**). Each entry point still composes the `GenericOptions` it feeds in, and a deployment-scoped value must reach both or neither: that is the seam **C29** regressed through once, and nothing at the shared writer would catch it happening again                                                                                                                                                                                     |
-| [`src/staticServer.ts`](../src/staticServer.ts) | `createStaticServer`                                                                                          | One implementation serves `preview` and generic `dev`; a second copy is what would let them diverge on resolution, containment or content type                                                                                                                                                                                                                                                                                                                                                                                               |
-| [`src/data.ts`](../src/data.ts)                 | `validateLandingPageData`, and the model types `src/index.ts` re-exports                                      | Rejects unknown fields; every rejection branch carries a negative test                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| [`src/staticServer.ts`](../src/staticServer.ts) | `createStaticServer`                                                                                          | One implementation serves `preview` and generic `dev`; a second copy is what would let them diverge on resolution, containment, content type or redirect (**C39**; the redirect is _decided, not yet in the tree_)                                                                                                                                                                                                                                                                                                                           |
+| [`src/data.ts`](../src/data.ts)                 | `validateLandingPageData`, and the model types `src/index.ts` re-exports                                      | Rejects unknown fields; every rejection branch carries a negative test. It refuses an unknown route field before `assertRoute` runs, so a misspelt `importMap` is an unknown field and never a shape error                                                                                                                                                                                                                                                                                                                                   |
 | [`src/paths.ts`](../src/paths.ts)               | `assertWithin`, `assertWithinResolved`, `assertWithinOrThrow`                                                 | The single owner of containment; `src/generic.ts`, `src/adapter.ts` and `src/staticServer.ts` route every check through it (**C33**). `assertWithinResolved` takes an already-resolved parent, for a caller that would otherwise re-resolve one root per request or per iteration. `resolveFrom` and `isWithin` are exported but reach no other module, and `isWithin` is kept exported deliberately: it is the lexical comparison both assert functions are built on, it resolves no symlink, and it is never a containment check by itself |
 | [`src/merge.ts`](../src/merge.ts)               | `mergeLanding`                                                                                                | Fingerprints before and after rather than trusting the copy (**C25**)                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | [`src/git.ts`](../src/git.ts)                   | `git`, `inferRepository`, `repositoryFromRemote`                                                              | `git` collapses every failure into one message naming the remedy; callers that can proceed without history catch it                                                                                                                                                                                                                                                                                                                                                                                                                          |
@@ -335,19 +405,19 @@ re-running the build, but the package neither retries internally nor reports the
 failure as transient, because it cannot tell the difference between a flaky host
 and a wrong URL.
 
-| Module            | Raised when                                                                                                                                                                                                                                                                                                              | Caller does                                                                               |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------- |
-| `index.ts`        | A `LandingPageConfig` declares no routes; a `LandingPageDataConfig` declares no sources, or a source is missing a string `id` or a `validate` function                                                                                                                                                                   | Corrects the adapter module's declaration                                                 |
-| `route.ts`        | A route path is not a directory path, holds an invalid segment, declares neither or both route forms, misplaces `stylesheet`, carries `</style`, or duplicates a path                                                                                                                                                    | Corrects the route declaration                                                            |
-| `data.ts`         | The model is not an object, `version` is not `1`, `kind` is neither member, a field is unknown, a value has the wrong type, or a body route declares `dataSourceIds`                                                                                                                                                     | Corrects the JSON model                                                                   |
-| `adapter.ts`      | The adapter has no usable default export; a data-backed adapter is loaded with no map; a route names an unknown or runtime-file source; a stylesheet is unreadable or escapes the root; a plugin redirects `outDir`, widens `fs.allow`, or disables `fs.strict`                                                          | Corrects the adapter, the map, or the plugin                                              |
-| `cli.ts`          | A named source map is missing; a source id is undeclared; the root or fallback source is not `at: build`; a public entry declares headers or a runtime file source; the root payload fails validation; declared adapter sources fail                                                                                     | Corrects the flag, the map, or the payload                                                |
-| `generic.ts`      | README or CHANGELOG is absent; the home Markdown has other than exactly one level-one heading; no prose paragraph yields a description; a local Markdown link is broken; a local asset is missing or escapes the root                                                                                                    | Corrects the Markdown or passes `--title` / `--description`                               |
-| `git.ts`          | `git` is unavailable or the command fails                                                                                                                                                                                                                                                                                | Supplies a full checkout, or `--repository`; both generic entry points catch and continue |
-| `changelog.ts`    | No repository can be inferred from `origin`                                                                                                                                                                                                                                                                              | Passes `--repository owner/name`                                                          |
-| `merge.ts`        | The landing build has no `index.html`; the target has no protected subtree; the landing build contains the protected path; the protected subtree changed                                                                                                                                                                 | Corrects the build or the deployment tree — a changed-subtree failure is a defect         |
-| `staticServer.ts` | Never for a request. A path outside `outDir`, an undecodable path, and a path naming no file are all a 404 with no body detail. A bind failure reaches the caller as an `'error'` event on the returned server, not a throw — `src/cli.ts` `serve` subscribes to it, because it fires after `main`'s promise has settled | Nothing; the response carries no filesystem detail by design                              |
-| `paths.ts`        | `assertWithin` and `assertWithinResolved` throw where the candidate resolves outside the parent, both sides resolved through `realpath` first. What a consumer reads is the wrapping message the calling module supplies through `assertWithinOrThrow`, with this one as `cause` (**C33**)                               | Corrects the declared path                                                                |
+| Module            | Raised when                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | Caller does                                                                               |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `index.ts`        | A `LandingPageConfig` declares no routes; a `LandingPageDataConfig` declares no sources, or a source is missing a string `id` or a `validate` function                                                                                                                                                                                                                                                                                                                                | Corrects the adapter module's declaration                                                 |
+| `route.ts`        | A route path is not a directory path, holds an invalid segment, declares neither or both route forms, misplaces `stylesheet`, carries `</style`, or duplicates a path. _Decided, not yet in the tree:_ a body route declares `importMap`; the map, the value of one of its keys, or a scope inside it is not a plain object; the map holds a key other than `imports`, `scopes` and `integrity`; or a mapped value is not a string. The message names the route and the offending key | Corrects the route declaration                                                            |
+| `data.ts`         | The model is not an object, `version` is not `1`, `kind` is neither member, a field is unknown, a value has the wrong type, or a body route declares `dataSourceIds`                                                                                                                                                                                                                                                                                                                  | Corrects the JSON model                                                                   |
+| `adapter.ts`      | The adapter has no usable default export; a data-backed adapter is loaded with no map; a route names an unknown or runtime-file source; a stylesheet is unreadable or escapes the root; a plugin redirects `outDir`, widens `fs.allow`, or disables `fs.strict`                                                                                                                                                                                                                       | Corrects the adapter, the map, or the plugin                                              |
+| `cli.ts`          | A named source map is missing; a source id is undeclared; the root or fallback source is not `at: build`; a public entry declares headers or a runtime file source; the root payload fails validation; declared adapter sources fail                                                                                                                                                                                                                                                  | Corrects the flag, the map, or the payload                                                |
+| `generic.ts`      | README or CHANGELOG is absent; the home Markdown has other than exactly one level-one heading; no prose paragraph yields a description; a local Markdown link is broken; a local asset is missing or escapes the root                                                                                                                                                                                                                                                                 | Corrects the Markdown or passes `--title` / `--description`                               |
+| `git.ts`          | `git` is unavailable or the command fails                                                                                                                                                                                                                                                                                                                                                                                                                                             | Supplies a full checkout, or `--repository`; both generic entry points catch and continue |
+| `changelog.ts`    | No repository can be inferred from `origin`                                                                                                                                                                                                                                                                                                                                                                                                                                           | Passes `--repository owner/name`                                                          |
+| `merge.ts`        | The landing build has no `index.html`; the target has no protected subtree; the landing build contains the protected path; the protected subtree changed                                                                                                                                                                                                                                                                                                                              | Corrects the build or the deployment tree — a changed-subtree failure is a defect         |
+| `staticServer.ts` | Never for a request. A page without its trailing slash is a redirect and not an error (**C39**; _decided, not yet in the tree_). A path outside `outDir`, an undecodable path, and a path naming no file are all a 404 with no body detail. A bind failure reaches the caller as an `'error'` event on the returned server, not a throw — `src/cli.ts` `serve` subscribes to it, because it fires after `main`'s promise has settled                                                  | Nothing; the response carries no filesystem detail by design                              |
+| `paths.ts`        | `assertWithin` and `assertWithinResolved` throw where the candidate resolves outside the parent, both sides resolved through `realpath` first. What a consumer reads is the wrapping message the calling module supplies through `assertWithinOrThrow`, with this one as `cause` (**C33**)                                                                                                                                                                                            | Corrects the declared path                                                                |
 
 ## Invariants
 
@@ -378,11 +448,13 @@ document. Only the code-enforced ones may be trusted without checking.
 - **C7** Every value the package interpolates into a document it owns is
   HTML-escaped, and each exception is named and made safe elsewhere rather than
   left to a reader to notice. At the adapter writer the exceptions are a body
-  route's `body` and its `stylesheet`, validated by **C4**, and the source-map
-  payload, escaped for the carrier that holds it by **C9**. At the generic
-  writer the single exception is rendered Markdown, sanitized by **C8**. There
-  is no fourth at the adapter writer and no second at the generic one.
-  _`src/adapter.ts` `html`, `src/generic.ts` `documentHtml`; code._
+  route's `body` and its `stylesheet`, validated by **C4**; the source-map
+  payload, escaped for the carrier that holds it by **C9**; and a declared import
+  map, escaped for its carrier by **C37**. At the generic writer the single
+  exception is rendered Markdown, sanitized by **C8**. There is no fifth at the
+  adapter writer and no second at the generic one. _`src/adapter.ts` `html`,
+  `src/generic.ts` `documentHtml`; code for every value the tree emits. The
+  import map is decided, not yet in the tree: no document carries one today._
 - **C8** Generic Markdown is sanitized, not escaped. _`src/generic.ts` `render`
   via `rehype-sanitize`; code._ Escaping it would defeat the one thing it is
   for.
@@ -407,6 +479,40 @@ document. Only the code-enforced ones may be trusted without checking.
   unprefixed one, which is the direction the invariant is actually about.
   Element selectors and the `#content` skip-link target are outside this rule,
   as stated under _Persisted schemas_.
+- **C36** An import map is declared only on an entry route, and only in the shape
+  of one: a plain object whose keys are among `imports`, `scopes` and
+  `integrity`, where `imports` and `integrity` map strings to strings and `scopes`
+  maps strings to such maps. Anything else is refused before any document is
+  written, never dropped or repaired. _`src/route.ts` `assertRoute`, reached by
+  both input surfaces and again by the write path; decided, not yet in the tree.
+  Today the JSON surface refuses `importMap` as an unknown field, and the
+  TypeScript surface ignores it, so a declared map is silently dropped._ A browser
+  ignores a malformed map without failing, so a misspelt key would otherwise reach
+  production unseen. A plain object is one whose prototype is `Object.prototype`
+  or `null`: an array, a `Map` or a class instance does not serialize to what it
+  appears to declare. Content is not checked, because only the browser on that page
+  can resolve it.
+- **C37** The text of an emitted import map is exactly the output of
+  `JSON.stringify` on the declared value with no spacing argument, with every `<`
+  replaced by the six characters `\u003c` and every `%` by the six characters
+  `\u0025`. Nothing else changes, and no whitespace stands between that text and
+  the element's tags. It is the same text in the built page and in the `dev`
+  response, and it parses back to the declared value. _`src/adapter.ts` `html`,
+  the one generator both commands use; decided, not yet in the tree, which emits no
+  map._ The first escape keeps a value from ending the script element, as in
+  **C9**. The second keeps Vite from replacing a `%NAME%` token with a value that
+  differs between the two commands. This text is semver-governed and changing it
+  takes a major version. The bundler must leave it untouched, so it is asserted
+  over built output and over a `dev` response, not over the writer alone.
+- **C38** A declared import map precedes every module script and every module
+  preload in the document, in the built page and in the `dev` response, the
+  bundler's own development client included. _Two owners: `src/adapter.ts` `html`
+  emits the map ahead of anything the package emits as a module, and Vite moves it
+  ahead of what Vite injects. Decided, not yet in the tree, which emits no map._ A
+  map that arrives after module loading has begun is rejected or comes too late.
+  The second owner is a dependency, so nothing in this package refuses a wrong
+  order at run time: the holding is a test over each of the two outputs, run
+  against the one version **C40** names.
 
 ### Filesystem containment
 
@@ -527,9 +633,11 @@ document. Only the code-enforced ones may be trusted without checking.
   href names a file on disk, so anything registered later would 404 first.
 - **C23** Where a site declares plugins, the static-head, route-path and
   output-layout guarantees no longer hold: a plugin can rewrite emitted HTML and
-  asset URLs, and its output is the consumer's. _**Instruction only** — nothing
-  detects it._ Plugins reach both `build` and `dev` as one list, so declaring
-  them affects the shipped artifact and not only the dev experience.
+  asset URLs, and its output is the consumer's. The import map's bytes and its
+  placement (**C37**, **C38**) are forfeited with the head that carries them.
+  _**Instruction only** — nothing detects it._ Plugins reach both `build` and
+  `dev` as one list, so declaring them affects the shipped artifact and not only
+  the dev experience.
 - **C24** `AdapterLandingPageData` carries no `plugins` field. _`src/data.ts`
   `keys`; code._ A plugin is code and the JSON model is data the package may
   fetch over HTTP; a fetched document must never name something the builder then
@@ -587,6 +695,29 @@ document. Only the code-enforced ones may be trusted without checking.
   this contract cannot accept: the site deploys with the flag absent, which is
   **C29**'s failure re-entering through the pin rather than through the surface,
   and indistinguishable from it at the deployed URL.
+- **C39** The local servers never answer a page at its URL without the trailing
+  slash. Such a request gets a `307` to the form with it, carrying the query
+  unchanged. Three conditions bound it. It is issued only where the
+  slash form would return a document: on the static server, a directory whose
+  `index.html` is readable and contained; on the adapter dev server, a declared
+  route. It is decided after containment, so **C6** stands unchanged and a path
+  outside `outDir` is still a 404. And its `Location`, resolved as a browser
+  resolves it, stays on the origin that was asked: a request target beginning `//`
+  or `/\` must not become a `Location` that names a host. In `dev` it is decided
+  before any document is generated. _`src/staticServer.ts` and `src/adapter.ts`
+  `devAdapter`; decided, not yet in the tree. Today both answer the form without
+  the slash with the page itself and a 200._ The redirect is temporary because a
+  browser may remember a permanent one and apply it to the next site served on the
+  same local port. What Vite answers for a path that is not a declared route is
+  Vite's.
+- **C40** `package.json` declares `vite` at one exact version, the one the
+  release's tests ran against. _[`package.json`](../package.json); decided, not yet
+  in the tree, which declares the range `^8.2.0`._ A published package carries no
+  lockfile, so under a range a consumer can install a Vite that **C37** and **C38**
+  were never asserted against. Once it lands the manifest line is the whole of the
+  holding: nothing refuses an edit back to a range. The cost is accepted: a Vite
+  fix, a security fix included, reaches consumers only through a release of this
+  package.
 
 ### Not invariants, and deliberately so
 
