@@ -1178,6 +1178,30 @@ Reversibility: cheap. Widening the range again is a one-line change. The running
 cost is that every Vite fix, a security fix included, needs a release of this
 package, and a site with its own Vite may install two copies.
 
+### 2026-12-15 — What the #88 contract amendment fixes that the design left open
+
+Context: `/contract` carried the settled #88 design into `design/20-contract.md`
+as **C36** to **C40**. Writing it as checkable statements needed four details the
+design does not give.
+Chosen: **the type is exported as `LandingPageImportMap`**, following the names
+beside it, with all three keys optional. **A map is a plain object**, one whose
+prototype is `Object.prototype` or `null`, and so is each map inside it. An
+`undefined` field is absent, a `null` one is refused, and an empty map is declared
+and emitted. **The redirect is a `307`.** The design says only that it is
+temporary. The static server does not look at the request method, and `307` is the
+temporary status that keeps it. **A `Location` may not begin `/\` either.** The
+design names `//`; a browser reads a backslash there as a slash, so both reach
+another host.
+Rejected: **an unexported type** — a consumer composing a map outside a route
+literal would have to recover its type from the route's. **Any non-array object**,
+the JSON surface's own test for an object — it accepts a `Map`, which serializes
+to `{}`, so a declared map would be dropped without an error. **`302`** — a client
+may turn another method into a `GET`. For `GET` and `HEAD` the two do not differ.
+**Leaving the status open** — the slice would choose it, and a test could not name
+it.
+Reversibility: the type name, expensive once published. The rest, cheap: loosening
+the object rule breaks no one, and the status is local server behaviour.
+
 ## Open
 
 Staging only. Once an item becomes a GitHub issue, `/track` removes it from here.
