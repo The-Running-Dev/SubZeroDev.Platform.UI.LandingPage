@@ -623,7 +623,7 @@ npm version or bumping this package's own.
 
 ### UI14 — A page has one address on the local servers
 
-**Status:** not started
+**Status:** complete
 
 Delivers: for a developer checking a site on their own machine, the same address
 for a page that a visitor will use. Leaving the final slash off now takes the
