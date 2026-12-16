@@ -321,3 +321,149 @@ describe("LandingPageData", () => {
     expect(() => validateLandingPageData(value)).toThrow(message);
   });
 });
+
+describe("route import map shape (UI13)", () => {
+  const entryRoute = (importMap: unknown) => ({
+    path: "/page/",
+    entry: "src/main.ts",
+    importMap,
+    metadata,
+  });
+  const fromModule = (importMap: unknown): void => {
+    defineLandingPage({
+      routes: [entryRoute(importMap) as never],
+    });
+  };
+  const fromJson = (importMap: unknown): void => {
+    validateLandingPageData({
+      version: 1,
+      kind: "adapter",
+      routes: [JSON.parse(JSON.stringify(entryRoute(importMap)))],
+    });
+  };
+
+  // Each pair is a map and the text its refusal must carry (UI13.8).
+  const refused: [string, unknown, string][] = [
+    ["null", null, "importMap"],
+    ["a string", "imports", "importMap"],
+    ["an array", [], "importMap"],
+    ["an unknown key", { import: {} }, '"import"'],
+    ["null imports", { imports: null }, "importMap.imports"],
+    ["array imports", { imports: [] }, "importMap.imports"],
+    ["null scopes", { scopes: null }, "importMap.scopes"],
+    ["array scopes", { scopes: [] }, "importMap.scopes"],
+    ["null integrity", { integrity: null }, "importMap.integrity"],
+    ["array integrity", { integrity: [] }, "importMap.integrity"],
+    ["a non-string import", { imports: { a: 1 } }, 'importMap.imports["a"]'],
+    ["a null import", { imports: { a: null } }, 'importMap.imports["a"]'],
+    [
+      "a non-string integrity",
+      { integrity: { a: {} } },
+      'importMap.integrity["a"]',
+    ],
+    ["a scope that is a string", { scopes: { "/s/": "x" } }, '"/s/"'],
+    [
+      "a scope holding a non-string",
+      { scopes: { "/s/": { a: 2 } } },
+      'importMap.scopes["/s/"]["a"]',
+    ],
+  ];
+
+  it.each(refused)(
+    "refuses %s, naming the route and the key, from a module and from JSON (UI13.8)",
+    (_label, map, key) => {
+      for (const declare of [fromModule, fromJson])
+        expect(() => declare(map)).toThrow(
+          expect.objectContaining({
+            message: expect.stringContaining("/page/"),
+          }),
+        );
+      for (const declare of [fromModule, fromJson])
+        expect(() => declare(map)).toThrow(key);
+    },
+  );
+
+  it("refuses a Map and a class instance wherever a plain object belongs, from a module (UI13.8)", () => {
+    class Holder {
+      a = "x";
+    }
+    for (const bad of [new Map(), new Holder()]) {
+      expect(() => fromModule(bad)).toThrow("importMap");
+      expect(() => fromModule({ imports: bad })).toThrow("importMap.imports");
+      expect(() => fromModule({ integrity: bad })).toThrow(
+        "importMap.integrity",
+      );
+      expect(() => fromModule({ scopes: bad })).toThrow("importMap.scopes");
+      expect(() => fromModule({ scopes: { "/s/": bad } })).toThrow('"/s/"');
+    }
+  });
+
+  it("accepts an object whose prototype is null, and the valid shapes (UI13.8)", () => {
+    const bare = Object.create(null) as Record<string, string>;
+    bare.a = "https://cdn.example/a.js";
+    expect(() => fromModule({ imports: bare })).not.toThrow();
+    expect(() =>
+      fromModule(Object.assign(Object.create(null), { imports: bare })),
+    ).not.toThrow();
+    expect(() => fromModule({})).not.toThrow();
+    expect(() =>
+      fromModule({
+        imports: { a: "x" },
+        scopes: { "/s/": { a: "y" } },
+        integrity: { x: "sha384-z" },
+      }),
+    ).not.toThrow();
+    expect(() => fromJson({ imports: { a: "x" } })).not.toThrow();
+  });
+
+  it("treats undefined as absent, at the field and at a key (UI13.6)", () => {
+    expect(() => fromModule(undefined)).not.toThrow();
+    expect(() =>
+      fromModule({
+        imports: undefined,
+        scopes: { "/s/": undefined },
+        integrity: { a: undefined },
+      }),
+    ).not.toThrow();
+  });
+
+  it("refuses a body route declaring importMap on both surfaces, and leaves importmap an unknown field (UI13.9)", () => {
+    const body = { path: "/b/", body: "<main>b</main>", metadata };
+    expect(() =>
+      defineLandingPage({
+        routes: [{ ...body, importMap: { imports: {} } } as never],
+      }),
+    ).toThrow("'/b/'");
+    expect(() =>
+      validateLandingPageData({
+        version: 1,
+        kind: "adapter",
+        routes: [{ ...body, importMap: { imports: {} } }],
+      }),
+    ).toThrow("'/b/'");
+    expect(() =>
+      validateLandingPageData({
+        version: 1,
+        kind: "adapter",
+        routes: [{ path: "/", entry: "src/main.ts", importmap: {}, metadata }],
+      }),
+    ).toThrow("unknown field 'importmap'");
+  });
+
+  it("keeps the model at version 1 when a route declares a map (UI13.7)", () => {
+    expect(
+      validateLandingPageData({
+        version: 1,
+        kind: "adapter",
+        routes: [
+          {
+            path: "/",
+            entry: "src/main.ts",
+            importMap: { imports: { a: "x" } },
+            metadata,
+          },
+        ],
+      }),
+    ).toMatchObject({ version: 1 });
+  });
+});

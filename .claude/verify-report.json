@@ -3,32 +3,42 @@
     {
       "name": "format:check",
       "status": "Passed",
-      "detail": "prettier --check . — all matched files use Prettier code style."
+      "detail": "prettier --check . \u2014 all matched files use Prettier code style."
     },
     {
       "name": "lint",
       "status": "Passed",
-      "detail": "eslint . — no errors."
+      "detail": "eslint . \u2014 no errors, after fixing one no-unused-expressions in test/adapter.test.ts."
     },
     {
       "name": "typecheck",
       "status": "Passed",
-      "detail": "tsc --noEmit — no errors."
+      "detail": "tsc --noEmit \u2014 no errors."
     },
     {
       "name": "build",
       "status": "Passed",
-      "detail": "npm run build — no errors."
+      "detail": "npm run build completed."
     },
     {
       "name": "test",
       "status": "Failed",
-      "detail": "vitest run on Windows — Test Files 4 failed | 8 passed (12), Tests 8 failed | 120 passed (128). 7x 'Error: EPERM: operation not permitted, symlink', 1x 'Error: Command failed: tar -xzf' in packed mode. No EBUSY failures; neither remaining cause is touched by this PR."
+      "detail": "vitest run: 9 failed | 175 passed (184). 7 symlink EPERM (adapter UI11.1/11.2/11.6, generic UI11.3/11.6, preview UI11.4/11.6: 'EPERM: operation not permitted, symlink ...'), packed 'packs dist/cli.js with the executable bit set' ('tar: Error is not recoverable: exiting now'), and packed 'composes a packaged consumer's routes from validated build-time data' ('Test timed out in 120000ms' then EBUSY rmdir) under full-suite load; the last passed when test/packed.test.ts was run alone (3 passed, 1 failed: the executable-bit test). First 8 are Windows-environmental and pass on Linux CI."
     },
     {
       "name": "pack:check",
       "status": "Passed",
-      "detail": "npm pack --dry-run — succeeded."
+      "detail": "npm pack --dry-run listed 33 files."
+    },
+    {
+      "name": "design drift (tools/Test-DesignDrift.ps1 -SlicePrefix UI)",
+      "status": "Passed",
+      "detail": "Slices compared: 11. Findings: 0. No drift."
+    },
+    {
+      "name": "git diff --check",
+      "status": "Passed",
+      "detail": "no whitespace errors."
     }
   ]
 }

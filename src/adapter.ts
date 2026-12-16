@@ -12,7 +12,11 @@ import { basename, dirname, join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { build as viteBuild, createServer, type PluginOption } from "vite";
 import { tsImport } from "tsx/esm/api";
-import type { LandingPageConfig, LandingPageDataConfig } from "./index.js";
+import type {
+  LandingPageConfig,
+  LandingPageDataConfig,
+  LandingPageImportMap,
+} from "./index.js";
 import type { SourceMap } from "subzerodev-data-json";
 import { assertRoute, assertUniquePaths, isBodyRoute } from "./route.js";
 import {
@@ -102,6 +106,18 @@ function meta(property: string, content: string): string {
   return `<meta property="${property}" content="${escapeHtml(content)}">`;
 }
 
+/**
+ * The text of a declared import map (**C37**): `JSON.stringify` with no
+ * spacing, `<` and `%` written as escapes. The first keeps a value from ending
+ * the script element; the second keeps Vite from replacing a `%NAME%` token with
+ * a value that differs between `build` and `dev`. Nothing else may change.
+ */
+function importMapText(map: LandingPageImportMap): string {
+  return JSON.stringify(map)
+    .replaceAll("<", "\\u003c")
+    .replaceAll("%", "\\u0025");
+}
+
 /** Not part of the package's public npm surface; exported for direct testing. */
 export function html(
   route: LandingPageConfig["routes"][number],
@@ -160,10 +176,16 @@ export function html(
     isBodyRoute(route) && route.stylesheet !== undefined
       ? `<style>${route.stylesheet}</style>`
       : "";
+  // Emitted first in the head, ahead of anything this function emits as a
+  // module (**C38**); Vite moves it ahead of what Vite injects.
+  const importMap =
+    !isBodyRoute(route) && route.importMap !== undefined
+      ? `<script type="importmap">${importMapText(route.importMap)}</script>`
+      : "";
   const body = isBodyRoute(route)
     ? `${route.body}${noScript}`
     : `<div id="root"></div>${noScript}${runtimeMap ? `<script type="application/json" id="szd-json-sources">${JSON.stringify(runtimeMap).replaceAll("<", "\\u003c")}</script>` : ""}<script type="module" src="/${escapeHtml(relative(root, resolve(root, route.entry)).replaceAll("\\", "/"))}"></script>`;
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeHtml(metadata.title)}</title><meta name="description" content="${escapeHtml(metadata.description)}">${canonical}${image}${openGraph}${twitter}${themeColor}${icons}${styleLinks}${stylesheet}</head><body>${body}</body></html>`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${importMap}<title>${escapeHtml(metadata.title)}</title><meta name="description" content="${escapeHtml(metadata.description)}">${canonical}${image}${openGraph}${twitter}${themeColor}${icons}${styleLinks}${stylesheet}</head><body>${body}</body></html>`;
 }
 
 export async function hasAdapter(

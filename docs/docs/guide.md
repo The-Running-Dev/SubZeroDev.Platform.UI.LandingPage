@@ -160,6 +160,46 @@ Apple-touch-icon links, a theme colour, and route-specific `<noscript>` text.
 The adapter emits only what a route actually declares — it invents no
 defaults — and every value is HTML-escaped.
 
+### Route import maps
+
+An entry route may declare an `importMap`, emitted as one inline
+`<script type="importmap">` in that route's head, ahead of every module script,
+`modulepreload` link and, under `dev`, `/@vite/client`:
+
+```ts
+export default defineLandingPage({
+  routes: [
+    {
+      path: "/",
+      entry: "src/main.ts",
+      importMap: {
+        imports: { three: "https://cdn.example/three.module.js" },
+        integrity: { "https://cdn.example/three.module.js": "sha384-…" },
+      },
+      metadata: { title: "Home", description: "Home page" },
+    },
+  ],
+});
+```
+
+The map takes only `imports`, `scopes` and `integrity`; any other key, a
+non-string value, or a map on a `body` route ends the build and names the route.
+The package never resolves a specifier, fetches a URL or checks a hash, so a map
+that validates can still fail in the browser. `{}` emits an empty map, and an
+absent `importMap` emits nothing.
+
+The text is `JSON.stringify` of the map, with no spacing, and with every `<`
+written as `\u003c` and every `%` as `\u0025`. It is the same text in the built
+page and under `dev`. A site under a Content-Security-Policy authorises the
+element by the hash of that exact text: compute it from the map you declared,
+with both escapes applied. A static page has no response to carry a nonce, and
+the package emits neither a hash nor a nonce.
+
+A map does not stop the bundler bundling its own copy of a mapped package that
+the entry imports by name; keeping it external is a separate concern (#93). A
+site that brings its own Vite `plugins` gives up the text and order promises
+above, since a plugin may rewrite the document (see _Consumer Vite plugins_).
+
 ### Site-wide stylesheets
 
 `styles` declares CSS files that belong to the whole site rather than to any
