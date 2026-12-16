@@ -1223,6 +1223,11 @@ describe("trailing-slash redirect under adapter dev (UI14)", () => {
           origin,
         );
       }
+      // `//example.com/alpha` is read as the path `/alpha`, so it does reach
+      // the declared route and is redirected to its path, not to a host.
+      const hostLike = await rawGet(server.base, "//example.com/alpha");
+      expect(hostLike.status).toBe(307);
+      expect(hostLike.location).toBe("/alpha/");
       // The Location is the declared route path, never the target as sent.
       const declared = await rawGet(server.base, "/alpha?x=1");
       expect(declared.location).toBe("/alpha/?x=1");
