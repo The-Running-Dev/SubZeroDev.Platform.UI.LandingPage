@@ -1202,6 +1202,53 @@ it.
 Reversibility: the type name, expensive once published. The rest, cheap: loosening
 the object rule breaks no one, and the status is local server behaviour.
 
+### 2026-12-16 — The build empties only an output folder it marked
+
+Context: issue #97, and red-team finding F4 of 2026-12-15. `build` and generic
+`dev` remove whatever `--out-dir` names before they write. A mistyped path deletes
+source files. The 2026-08-19 entry on `preview` accepted losing an earlier build,
+not losing the files the site is built from.
+Chosen: the build writes a marker file into the folder it produces. It may empty
+`outDir` only where that folder is absent, empty, or carries the marker. Anything
+else is refused with an error before anything is deleted. Rebuilding into the
+previous output folder still replaces it.
+Rejected: **refusing any folder that is not empty** — it needs no marker, but
+rebuilding into the previous output folder would no longer replace it.
+Reversibility: expensive once published. Output folders in use will carry the
+marker, and removing the check brings the deletion back.
+
+### 2026-12-16 — What the #97 contract amendment fixes that the decision left open
+
+Context: `/contract` wrote the marker rule as **C41**. The decision gives the rule
+and not the marker's form, which commands it covers, or the paths that need an
+answer of their own.
+Chosen: **the marker is `.szd-output`, at the top level of `outDir`.** Its name is
+promised, and its content is not read or promised. **It is written before any
+other output and outlives a clear that stops partway**, so a failed run never
+locks the next one out. **Every path that empties `outDir` follows the rule**:
+`build`, `check`, `preview` and generic `dev`. **The refusal is a plain `Error`**,
+as every other failure here is. **A folder built before this change is refused
+once**, until a person removes it; a CI job that restores or checks in built
+output meets this too. **The repository root and any folder containing it are
+refused even if marked**, because a marker left there once would let a later build
+delete sources added since. **An `outDir` that is a link is refused.** Today the
+link itself is removed and its target kept (checked with a Windows junction), and
+the build then puts a real folder in its place. A link further up the path is
+unaffected. **`merge` does not copy the marker**, because it copies every other
+top-level item into a documentation tree that is not disposable.
+Rejected: **a marker next to the folder** — it is lost when the folder moves, and
+stays behind when the folder is removed. **Checking the content** — it makes the
+content a format to keep compatible, for protection only against a file someone
+named `.szd-output` by hand. **Accepting an unmarked folder that looks like a
+build** — an `index.html` and an `assets` folder also describe a hand-written
+site. **A flag that overrides the refusal** — it is the mistake again, one flag
+longer. **Following a link, or replacing it as today** — the first empties a folder
+the path does not show, and the second silently undoes a link someone made.
+**Comparing `outDir` with every declared input** — a folder that holds sources is
+already refused unless it is marked.
+Reversibility: the marker's name, expensive once published. The rest, cheap:
+allowing a refused case later breaks no one.
+
 ## Open
 
 Staging only. Once an item becomes a GitHub issue, `/track` removes it from here.
