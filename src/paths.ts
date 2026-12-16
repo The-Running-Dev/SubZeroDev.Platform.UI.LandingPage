@@ -1,6 +1,15 @@
 import { realpath } from "node:fs/promises";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 
+/**
+ * The file that marks a folder as one this tool made (design/20-contract.md,
+ * **C41**). The name is promised to consumers; the content is not, and nothing
+ * reads it. Named here because `src/merge.ts` must leave it out of a merged tree
+ * and `src/cli.ts` writes and looks for it, and a name written in two places is
+ * two names.
+ */
+export const OUTPUT_MARKER = ".szd-output";
+
 export function resolveFrom(root: string, value: string): string {
   return resolve(root, value);
 }

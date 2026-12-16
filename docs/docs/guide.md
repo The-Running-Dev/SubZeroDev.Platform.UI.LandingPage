@@ -39,6 +39,15 @@ versions for breaking CSS or DOM changes.
 
 - **`build`** resolves the site through the precedence below and writes it to
   `site/dist/` (or `--out-dir`).
+  The output folder is emptied first, so a mistyped `--out-dir` must not be able
+  to delete anything else: the tool empties it only where it is absent, empty,
+  or holds a `.szd-output` file, which every build writes first. Any other
+  folder — `src`, say — a plain file, a link or junction, and the repository
+  root or a folder containing it are refused before anything is removed, and no
+  flag overrides that. Files you add to a folder that carries the marker are
+  removed with the rest. A folder built by an earlier version has no marker and
+  is refused once: remove it by hand, or name another `--out-dir`. `merge` does
+  not copy the marker into the tree it merges.
 - **`dev`** resolves the site through the same precedence, then serves it
   locally — see [Developing and looking at the built site](#developing-and-looking-at-the-built-site).
 - **`preview`** builds, then serves the exact tree `build` just wrote.

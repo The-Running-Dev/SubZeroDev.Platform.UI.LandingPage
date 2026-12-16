@@ -1,5 +1,14 @@
 #!/usr/bin/env node
-import { mkdtemp, rm, writeFile, readFile } from "node:fs/promises";
+import {
+  lstat,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  realpath,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
@@ -20,6 +29,7 @@ import {
   type GenericOptions,
 } from "./generic.js";
 import { mergeLanding } from "./merge.js";
+import { isWithin, OUTPUT_MARKER } from "./paths.js";
 import { createStaticServer } from "./staticServer.js";
 import { validateLandingPageData } from "./data.js";
 import {
@@ -434,6 +444,60 @@ async function resolveMode(flags: BuildFlags): Promise<Mode> {
 }
 
 /**
+ * Why `outDir` is not a folder this tool may empty, or `undefined` where it is
+ * (design/20-contract.md, **C41**). Absent, empty, or carrying the output marker
+ * is replaceable; the repository root or a folder containing it, a link, a plain
+ * file, and any other folder are not. Nothing is removed or written here.
+ */
+async function whyNotReplaceable(outDir: string): Promise<string | undefined> {
+  let info;
+  try {
+    info = await lstat(outDir);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw error;
+  }
+  // `lstat` reports a Windows junction as a link too. Deleting through one
+  // would reach the folder it points at, which is not `outDir`'s to empty.
+  if (info.isSymbolicLink())
+    return "it is a symbolic link or a junction, not a folder of its own";
+  if (!info.isDirectory()) return "it is a file, not a folder";
+  if (isWithin(await realpath(outDir), await realpath(root)))
+    return "it is the repository root, or a folder that contains it";
+  const entries = await readdir(outDir);
+  if (entries.length === 0) return undefined;
+  const marker = await lstat(join(outDir, OUTPUT_MARKER)).catch(
+    () => undefined,
+  );
+  if (marker?.isFile()) return undefined;
+  return `it is not empty and does not hold the '${OUTPUT_MARKER}' marker that this tool writes into the output folders it makes`;
+}
+
+/**
+ * Empties `outDir` for a build, but only where **C41** allows, and leaves the
+ * output marker behind. The marker is written before anything else, and is the
+ * one entry the clear does not remove, so a clear or a build that stops partway
+ * leaves a folder the next run may replace. A refusal removes and writes nothing.
+ */
+async function emptyOutputFolder(outDir: string): Promise<void> {
+  const reason = await whyNotReplaceable(outDir);
+  if (reason !== undefined)
+    throw new Error(
+      `Refusing to empty '${outDir}': ${reason}. Nothing was deleted. ` +
+        (reason.startsWith("it is not empty")
+          ? "Name another --out-dir, or remove that folder by hand if it is an old build."
+          : "Name another --out-dir."),
+    );
+  await mkdir(outDir, { recursive: true });
+  const marker = join(outDir, OUTPUT_MARKER);
+  if (!(await lstat(marker).catch(() => undefined)))
+    await writeFile(marker, "", "utf8");
+  for (const entry of await readdir(outDir))
+    if (entry !== OUTPUT_MARKER)
+      await rm(join(outDir, entry), { recursive: true, force: true });
+}
+
+/**
  * `flags` defaults to the parsed CLI flags so `build` and `check` behave as
  * before. `preview` passes its own object, omitting `adapter` and `sourceMap`,
  * so it always runs the same build the site's mode already uses regardless of
@@ -446,7 +510,7 @@ async function build(
   outDir = options.outDir,
   flags: BuildFlags = defaultFlags(),
 ): Promise<void> {
-  await rm(outDir, { recursive: true, force: true });
+  await emptyOutputFolder(outDir);
   const mode = await resolveMode(flags);
   if (mode.kind === "adapter-data") {
     await buildAdapterData(
@@ -484,7 +548,7 @@ async function serveGeneric(
   outDir: string,
   buildSite: () => Promise<void>,
 ): Promise<void> {
-  await rm(outDir, { recursive: true, force: true });
+  await emptyOutputFolder(outDir);
   await buildSite();
   serve(outDir);
 }
