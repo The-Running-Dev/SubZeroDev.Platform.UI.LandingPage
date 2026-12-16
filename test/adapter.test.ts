@@ -9,6 +9,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
+import { request as httpRequest } from "node:http";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { LandingPageConfig } from "../src/index.js";
@@ -1104,6 +1105,148 @@ describe("route import map in a built site (UI13)", () => {
       const source = await readFile(join(process.cwd(), "src", file), "utf8");
       expect(source).not.toMatch(/importMap\.(imports|scopes|integrity)/);
       expect(source).not.toContain("unknown key");
+    }
+  });
+});
+
+describe("trailing-slash redirect under adapter dev (UI14)", () => {
+  const counter = globalThis as { __szdIndexCalls?: number };
+
+  const meta = `metadata: { title: "T", description: "D" }`;
+
+  async function dev(routes: string): Promise<{
+    base: string;
+    close: () => Promise<void>;
+  }> {
+    const root = await mkdtemp(join(tmpdir(), "szd-adapter-"));
+    roots.push(root);
+    const dir = join(root, "site");
+    await mkdir(join(dir, "src"), { recursive: true });
+    await writeFile(
+      join(dir, "landing.config.ts"),
+      `export default { plugins: [{ name: "count-index", transformIndexHtml() { globalThis.__szdIndexCalls = (globalThis.__szdIndexCalls ?? 0) + 1; } }], routes: [${routes}] };`,
+      "utf8",
+    );
+    const server = await devAdapter(root, "site/landing.config.ts");
+    const base = server.resolvedUrls?.local[0];
+    if (!base) throw new Error("dev server did not resolve a local URL");
+    return { base: base.replace(/\/$/, ""), close: () => server.close() };
+  }
+
+  const route = (path: string): string =>
+    `{ path: "${path}", body: "<main>${path}</main>", ${meta} }`;
+
+  /** A request by raw target, so the URL parser never rewrites it first. */
+  function rawGet(
+    base: string,
+    path: string,
+    method = "GET",
+  ): Promise<{ status: number; body: string; location: string | undefined }> {
+    const { hostname, port } = new URL(base);
+    return new Promise((resolvePromise, reject) => {
+      const request = httpRequest(
+        { hostname, port, path, method },
+        (response) => {
+          const chunks: Buffer[] = [];
+          response.on("data", (chunk: Buffer) => chunks.push(chunk));
+          response.on("end", () =>
+            resolvePromise({
+              status: response.statusCode ?? 0,
+              body: Buffer.concat(chunks).toString("utf8"),
+              location: response.headers.location,
+            }),
+          );
+        },
+      );
+      request.on("error", reject);
+      request.end();
+    });
+  }
+
+  it("answers 307 to the slash form for GET and HEAD, carrying the query, and 200 for the slash form (UI14.2, UI14.3)", async () => {
+    const server = await dev(`${route("/")}, ${route("/alpha/")}`);
+    try {
+      for (const method of ["GET", "HEAD"]) {
+        const bare = await rawGet(server.base, "/alpha", method);
+        expect(bare.status, method).toBe(307);
+        expect(bare.location, method).toBe("/alpha/");
+        expect(bare.body, method).toBe("");
+        const query = await rawGet(server.base, "/alpha?x=1&y=%2F", method);
+        expect(query.status, method).toBe(307);
+        expect(query.location, method).toBe("/alpha/?x=1&y=%2F");
+      }
+      const slash = await rawGet(server.base, "/alpha/");
+      expect(slash.status).toBe(200);
+      expect(slash.body).toContain("<main>/alpha/</main>");
+      const home = await rawGet(server.base, "/");
+      expect(home.status).toBe(200);
+      expect(home.body).toContain("<main>/</main>");
+
+      // A client that follows redirects receives the page (UI14.9).
+      const followed = await fetch(`${server.base}/alpha`);
+      expect(followed.url).toBe(`${server.base}/alpha/`);
+      expect(await followed.text()).toContain("<main>/alpha/</main>");
+    } finally {
+      await server.close();
+    }
+  });
+
+  it("passes a path that is not a declared route to Vite as today, with or without its slash (UI14.6)", async () => {
+    const server = await dev(route("/"));
+    try {
+      for (const path of ["/missing", "/missing/", "/src/", "/@vite/client"]) {
+        const answer = await rawGet(server.base, path);
+        expect(answer.status, path).not.toBe(307);
+        expect(answer.location, path).toBeUndefined();
+      }
+      expect((await rawGet(server.base, "/@vite/client")).status).toBe(200);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it("never answers with a Location naming another host (UI14.7)", async () => {
+    const server = await dev(`${route("/")}, ${route("/alpha/")}`);
+    try {
+      const origin = new URL(server.base).origin;
+      for (const target of [
+        "//alpha",
+        "/\\alpha",
+        "//example.com/alpha",
+        "/\\example.com/alpha",
+        "/.//alpha",
+        "//alpha?x=1",
+      ]) {
+        const answer = await rawGet(server.base, target);
+        if (answer.status !== 307) continue;
+        expect(new URL(answer.location ?? "", server.base).origin, target).toBe(
+          origin,
+        );
+      }
+      // `//example.com/alpha` is read as the path `/alpha`, so it does reach
+      // the declared route and is redirected to its path, not to a host.
+      const hostLike = await rawGet(server.base, "//example.com/alpha");
+      expect(hostLike.status).toBe(307);
+      expect(hostLike.location).toBe("/alpha/");
+      // The Location is the declared route path, never the target as sent.
+      const declared = await rawGet(server.base, "/alpha?x=1");
+      expect(declared.location).toBe("/alpha/?x=1");
+    } finally {
+      await server.close();
+    }
+  });
+
+  it("decides the redirect before any document is generated (UI14.8)", async () => {
+    const server = await dev(`${route("/")}, ${route("/alpha/")}`);
+    try {
+      counter.__szdIndexCalls = 0;
+      await rawGet(server.base, "/alpha");
+      await rawGet(server.base, "/alpha", "HEAD");
+      expect(counter.__szdIndexCalls).toBe(0);
+      await rawGet(server.base, "/alpha/");
+      expect(counter.__szdIndexCalls).toBe(1);
+    } finally {
+      await server.close();
     }
   });
 });
