@@ -1,6 +1,7 @@
 import { access, cp, mkdir, readdir, readFile, stat } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { dirname, join, relative, resolve } from "node:path";
+import { OUTPUT_MARKER } from "./paths.js";
 
 async function exists(path: string): Promise<boolean> {
   try {
@@ -59,6 +60,8 @@ export async function mergeLanding(
   });
   for (const item of await readdir(landing)) {
     if (item === "index.html") continue;
+    // A copied marker would let a later build empty the documentation tree (C41).
+    if (item === OUTPUT_MARKER) continue;
     const source = join(landing, item);
     const destination = join(target, item);
     if (item === protectedPath)

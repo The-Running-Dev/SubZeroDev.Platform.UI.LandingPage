@@ -18,6 +18,9 @@ optional `site/theme.css`, and optional `site/public/`. The build writes
 ## Commands
 
 - `build` writes the built site to `site/dist/` (or `--out-dir`).
+  It empties that folder first, but only if it is absent, empty, or carries the
+  `.szd-output` marker this tool writes; any other folder, the repository root,
+  and a link are refused with nothing deleted.
 - `dev` resolves the site through the same precedence `build` uses, then
   branches on family: an adapter-family site — a custom `site/landing.config.ts`
   or a `site/sources.public.yml` root model declaring `kind: "adapter"` — is
