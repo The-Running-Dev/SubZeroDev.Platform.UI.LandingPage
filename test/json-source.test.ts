@@ -457,6 +457,52 @@ describe("JSON source resolution", () => {
     );
   }, 60000);
 
+  it("reports a source that cannot be fetched and a source that fails validation in one run, in declaration order (C15)", async () => {
+    // alpha's file is absent, so prefetch fails it; beta resolves but its validator
+    // rejects it. Prefetch alone would end the run at alpha and never run beta's
+    // validator, so the consumer would learn about beta only after fixing alpha.
+    const sourceMap =
+      "version: 1\nsources:\n  alpha:\n    at: build\n    path: site/alpha.json\n    cache: manual\n  beta:\n    at: build\n    path: site/beta.json\n    cache: manual\n";
+    // beta always rejects its data; alpha's file is absent. Only the order differs.
+    const declare = (order: [string, string]): string =>
+      `export default {
+         sources: {
+           ${order
+             .map(
+               (id) =>
+                 `${id}: { id: "${id}", validate: () => ({ ok: false as const, message: "${id} invalid" }) }`,
+             )
+             .join(",\n           ")},
+         },
+         config: () => { throw new Error("composition invoked"); },
+       };`;
+
+    // The unreachable source is declared first.
+    const root = await fixture(sourceMap);
+    await writeFile(join(root, "site", "beta.json"), "{}", "utf8");
+    await writeFile(
+      join(root, "site", "landing.config.ts"),
+      declare(["alpha", "beta"]),
+      "utf8",
+    );
+    await expect(build(root)).rejects.toThrow(
+      /Adapter source 'alpha' \('alpha'\) failed[\s\S]*Adapter source 'beta' \('beta'\) failed: beta invalid/,
+    );
+    await expect(build(root)).rejects.not.toThrow(/composition invoked/);
+
+    // Declared the other way round, the validation failure comes first.
+    const reversed = await fixture(sourceMap);
+    await writeFile(join(reversed, "site", "beta.json"), "{}", "utf8");
+    await writeFile(
+      join(reversed, "site", "landing.config.ts"),
+      declare(["beta", "alpha"]),
+      "utf8",
+    );
+    await expect(build(reversed)).rejects.toThrow(
+      /Adapter source 'beta' \('beta'\) failed: beta invalid[\s\S]*Adapter source 'alpha' \('alpha'\) failed/,
+    );
+  }, 90000);
+
   it("serves a data-backed adapter over the dev server instead of claiming its source map is absent", async () => {
     const root = await fixture(
       "version: 1\nsources:\n  projects:\n    at: build\n    path: site/projects.json\n    cache: manual\n",

@@ -290,38 +290,82 @@ async function withDataBackedConfig<R>(
       return true;
     });
 
+    /** Runs each entry's own validator over what a prefetch resolved. */
+    const validate = async (
+      resolved: PrefetchOutput,
+      checked: typeof declared,
+    ): Promise<Record<string, unknown>> => {
+      const loader = createJsonLoader(resolved.runtimeMap, nodePorts());
+      const values: Record<string, unknown> = {};
+      for (const { key, index, source } of checked) {
+        const result = await loader.load({
+          id: source.id,
+          validate: source.validate as never,
+        });
+        if (!result.ok)
+          failures.push({
+            index,
+            message: `Adapter source '${key}' ('${source.id}') failed: ${result.message}`,
+          });
+        else values[key] = result.data;
+      }
+      return values;
+    };
+    /** Records the prefetch failures that belong to the adapter's sources. */
+    const recordFetchFailures = (
+      error: JsonError,
+      among: typeof declared,
+    ): void => {
+      for (const { key, index, source } of among) {
+        const failure = error.failures.find((item) => item.id === source.id);
+        if (failure)
+          failures.push({
+            index,
+            message: `Adapter source '${key}' ('${source.id}') failed: ${failure.message}`,
+          });
+      }
+    };
+
     let prefetched: PrefetchOutput;
     try {
       prefetched = await prefetch(map, temporary, nodePorts());
     } catch (error) {
-      if (error instanceof JsonError && error.code === "build.failed") {
-        for (const { key, index, source } of declared) {
-          const failure = error.failures.find((item) => item.id === source.id);
-          if (failure)
-            failures.push({
-              index,
-              message: `Adapter source '${key}' ('${source.id}') failed: ${failure.message}`,
-            });
+      if (!(error instanceof JsonError && error.code === "build.failed")) {
+        if (failures.length > 0) throw new Error(report());
+        throw error;
+      }
+      recordFetchFailures(error, declared);
+      if (failures.length === 0) throw error;
+      // Prefetch writes nothing and returns nothing unless every source resolved,
+      // so the sources that did resolve are fetched again, on their own, to reach
+      // their validators. This runs only on a build that is already failing, and
+      // never retries a source that failed. design/20-contract.md, **C15**.
+      const unfetched = new Set(error.failures.map((item) => item.id));
+      const resolved = declared.filter(
+        ({ source }) => !unfetched.has(source.id),
+      );
+      if (resolved.length > 0) {
+        const narrowed: SourceMap = {
+          version: map.version,
+          sources: Object.fromEntries(
+            resolved.map(({ source }) => [source.id, map.sources[source.id]]),
+          ),
+        };
+        try {
+          await validate(
+            await prefetch(narrowed, join(temporary, "resolved"), nodePorts()),
+            resolved,
+          );
+        } catch (again) {
+          if (!(again instanceof JsonError && again.code === "build.failed"))
+            throw again;
+          recordFetchFailures(again, resolved);
         }
       }
-      if (failures.length > 0) throw new Error(report());
-      throw error;
+      throw new Error(report());
     }
 
-    const loader = createJsonLoader(prefetched.runtimeMap, nodePorts());
-    const data: Record<string, unknown> = {};
-    for (const { key, index, source } of declared) {
-      const result = await loader.load({
-        id: source.id,
-        validate: source.validate as never,
-      });
-      if (!result.ok)
-        failures.push({
-          index,
-          message: `Adapter source '${key}' ('${source.id}') failed: ${result.message}`,
-        });
-      else data[key] = result.data;
-    }
+    const data = await validate(prefetched, declared);
     if (failures.length > 0) throw new Error(report());
     return await use(declaration.config(data), prefetched.runtimeMap);
   } finally {
