@@ -117,7 +117,10 @@ href from memory instead of widening its filesystem sandbox (**C18**).
 thing this package writes that outlives the process. Its lifecycle is
 replace-not-merge: the output directory is cleared before a build writes, so
 there is never a stale-file merge to reason about, and the accepted cost is that
-a build failing after the clear leaves nothing behind (**C32**).
+a build failing after the clear leaves nothing of its predecessor (**C32**). The
+tree carries a marker file that records that this tool made it. Clearing is
+allowed only where the folder is absent, empty, or marked, so a mistyped path is
+refused instead of emptied (**C41**).
 
 **Protected-subtree fingerprint** ([`src/merge.ts`](../src/merge.ts)). Derived
 per file by digest, in-memory, and alive only for the span of one merge. It
@@ -204,7 +207,7 @@ route has an entry for one to serve.
 
 **Building a site.** Triggered by `build`, and reached identically by `check`,
 by the build that `preview` runs first, and by generic `dev`. The output
-directory is cleared, the precedence ladder selects exactly one resolver, the
+directory is checked for ownership (**C41**), cleared and marked, the precedence ladder selects exactly one resolver, the
 resolver produces a site configuration, and that family's document writer turns
 it into a tree. The ladder has four rungs and the input forms number five,
 because the source-map rung splits once more on the model's own declared kind —
@@ -294,11 +297,12 @@ failure transient, because it cannot distinguish a flaky host from a wrong URL.
 | Filesystem — reads, a declared stylesheet            | A site-wide stylesheet is unreadable or resolves outside the root                                                      | An explicit check before any write                                                                                                 | Ends the build naming the declaration                                                                                                                              | None: every declared stylesheet is read and contained before anything is written (**C16**)                                                   |
 | Filesystem — reads, a generic asset or Markdown file | A local asset or Markdown reference is absent, broken, or resolves outside the root                                    | The walk over the document's links, which copies each asset as it reaches it                                                       | Ends the build naming the declaration and the document it is in                                                                                                    | A partially written output tree, already cleared of its predecessor. **C16**'s ordering is a stylesheet guarantee and does not extend here** |
 | Filesystem — writes                                  | The output directory cannot be written, or a write fails partway                                                       | The failing call                                                                                                                   | Ends the build                                                                                                                                                     | A partially written output tree, already cleared of its predecessor                                                                          |
+| Filesystem — the output folder                       | `--out-dir` names a folder this tool did not make, the repository root or a folder containing it, or a link            | An ownership check before the clear                                                                                                | Ends the command naming the folder, the reason and the remedy (**C41**)                                                                                            | None: nothing is removed or written                                                                                                          |
 | Network / JSON dependency                            | A declared build-time source cannot be fetched or does not validate                                                    | Resolution, before any artifact is written                                                                                         | Ends the build — or, under `dev`, the startup; recovers only where `--fallback-source-id` opts in and the root model is the single failure (**C12**)               | The resolution scratch directory is removed on every path                                                                                    |
 | Network — an auxiliary source                        | A source other than the root fails                                                                                     | Same                                                                                                                               | Ends the build with no fallback, deliberately: a failure elsewhere says nothing about whether the root is sound                                                    | Same                                                                                                                                         |
 | Adapter-declared sources                             | One or more of a data-backed adapter's sources is missing, non-build, or invalid                                       | Resolution                                                                                                                         | Collects every failure, reports them in declaration order, and never runs composition (**C15**)                                                                    | Same                                                                                                                                         |
 | Consumer adapter module                              | The module throws, or exports nothing usable                                                                           | Module load                                                                                                                        | Ends the command naming the module and the two valid export forms                                                                                                  | None                                                                                                                                         |
-| Route declaration — an import map                    | A map carries a key the platform does not define or a non-string value, or is declared on a body route                 | Route validation, before any document is written                                                                                   | Ends the command naming the route and the offending key                                                                                                            | Under `build`, an empty output directory: its predecessor was cleared before the declaration was read                                        |
+| Route declaration — an import map                    | A map carries a key the platform does not define or a non-string value, or is declared on a body route                 | Route validation, before any document is written                                                                                   | Ends the command naming the route and the offending key                                                                                                            | Under `build`, an output directory holding only its marker: its predecessor was cleared before the declaration was read                      |
 | Consumer import map — content                        | A specifier is wrong, a URL names nothing, a hash does not match, or the entry bundles its own copy of a mapped module | **Nothing.** No specifier is resolved and no URL is fetched                                                                        | The page fails, or loads a module twice, in the browser                                                                                                            | n/a                                                                                                                                          |
 | Content security policy                              | The served policy does not authorize the inline map                                                                    | Nothing at build; the browser refuses the map                                                                                      | Bare specifiers fail to resolve in the browser. The emitted bytes are a promise, both escapes included, so a hash the consumer computed survives a package upgrade | n/a                                                                                                                                          |
 | Vite — map placement                                 | A bundler upgrade stops moving a declared map ahead of the module scripts it injects                                   | The package's own positive tests over built output and the dev response, run against the one exact Vite version a release declares | The upgrade fails the package's tests and is not released. A consumer that overrides the declared version is outside this                                          | n/a                                                                                                                                          |
@@ -347,7 +351,10 @@ enforcement mechanism rather than an implementation detail:
   ordering is what makes an unreadable stylesheet a build failure with no output
   rather than a site published unstyled (**C16**).
 - **The output directory is cleared before the build writes**, which is what
-  removes stale-file merging as a category of problem, at the stated cost.
+  removes stale-file merging as a category of problem, at the stated cost. The
+  ownership check comes before the clear, and the marker before any other output,
+  so a build that fails partway leaves a folder the next one may replace
+  (**C41**).
 - **Resolution completes before composition runs.** Every declared source
   resolves, or the build ends; consumer composition code never sees a partially
   resolved set (**C15**).
@@ -425,6 +432,11 @@ builds, so what is served always reflects current source. Rejected: serve-only,
 which avoids the clear-then-fail hazard entirely and was the recommendation when
 the fork was raised; the owner chose currency over the guarantee that an
 existing build cannot be destroyed (`90-decisions.md`, 2026-08-19).
+
+**A marker, or only ever an empty folder.** Chosen: the build marks the folder it
+makes and may empty a marked one. Rejected: refusing every folder that is not
+empty, which needs no marker and breaks rebuilding into the previous output
+folder, the ordinary use (`90-decisions.md`, 2026-12-16).
 
 **One static server, or one per mode.** Chosen: `preview` and generic `dev`
 share an implementation. Rejected: a second implementation for adapter mode,
