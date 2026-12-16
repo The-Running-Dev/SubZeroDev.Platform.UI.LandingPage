@@ -39,12 +39,27 @@ export type LandingPageMetadata = {
   noScript?: string;
 };
 
+/**
+ * The browser's lookup table for module names, declared on an entry route. A
+ * claim about shape only: the package never resolves a specifier, fetches an
+ * address or checks a hash, so a map that validates may still fail in the
+ * browser. An absent `importMap` emits no element and `{}` emits one holding
+ * `{}`; a field or key whose value is `undefined` is absent, and `null` is
+ * refused. Property order is data and reaches the emitted bytes.
+ */
+export type LandingPageImportMap = {
+  readonly imports?: Readonly<Record<string, string>>;
+  readonly scopes?: Readonly<Record<string, Readonly<Record<string, string>>>>;
+  readonly integrity?: Readonly<Record<string, string>>;
+};
+
 /** A route whose document body is the toolkit shell filled by an entry module. */
 export type LandingPageEntryRoute = {
   path: "/" | `/${string}/`;
   entry: string;
   metadata: LandingPageMetadata;
   dataSourceIds?: readonly string[];
+  importMap?: LandingPageImportMap;
 };
 
 export type {

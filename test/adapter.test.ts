@@ -866,3 +866,244 @@ describe("custom adapter", () => {
     await server.close();
   });
 });
+
+describe("route import map (UI13)", () => {
+  const meta = `metadata: { title: "T", description: "D" }`;
+
+  async function site(
+    config: string,
+    files: Record<string, string> = {},
+  ): Promise<{ root: string; outDir: string }> {
+    const root = await mkdtemp(join(tmpdir(), "szd-adapter-"));
+    roots.push(root);
+    const dir = join(root, "site");
+    await mkdir(join(dir, "src"), { recursive: true });
+    await writeFile(join(dir, "landing.config.ts"), config, "utf8");
+    for (const [name, text] of Object.entries(files))
+      await writeFile(join(dir, "src", name), text, "utf8");
+    return { root, outDir: join(dir, "dist") };
+  }
+
+  const element = (text: string): string =>
+    `<script type="importmap">${text}</script>`;
+
+  // Declared as source text and as a value, so the expectation is computed from
+  // the value while the fixture carries the declaration a site would write.
+  const rich = {
+    imports: {
+      b: "https://cdn.example/b.js",
+      "1": "x",
+      "pkg-%MODE%": "</script><!--",
+    },
+    scopes: { "https://cdn.example/": { c: "https://cdn.example/c.js" } },
+    integrity: { "https://cdn.example/b.js": "sha384-abc" },
+  };
+  const richSource = `{ imports: { b: "https://cdn.example/b.js", "1": "x", "pkg-%MODE%": "</script><!--" }, scopes: { "https://cdn.example/": { c: "https://cdn.example/c.js" } }, integrity: { "https://cdn.example/b.js": "sha384-abc" } }`;
+  const richText = JSON.stringify(rich)
+    .replaceAll("<", "\\u003c")
+    .replaceAll("%", "\\u0025");
+
+  const shared = {
+    "shared.ts": "export const shared = 'shared'.repeat(50);",
+    "main.ts":
+      "import { shared } from './shared'; document.body.append(shared);",
+    "other.ts":
+      "import { shared } from './shared'; document.body.append(shared + 1);",
+  };
+  const twoRoutes = (map: string): string =>
+    `export default { routes: [{ path: "/", entry: "src/main.ts", importMap: ${map}, ${meta} }, { path: "/other/", entry: "src/other.ts", ${meta} }, { path: "/body/", body: "<main>b</main>", ${meta} }] };`;
+
+  it("emits exactly one map in the entry route's head and none elsewhere (UI13.1)", async () => {
+    const { root, outDir } = await site(
+      twoRoutes(`{ imports: { three: "https://cdn.example/three.js" } }`),
+      shared,
+    );
+    await buildAdapter(root, "site/landing.config.ts", outDir);
+    const home = await readFile(join(outDir, "index.html"), "utf8");
+    const expected = element(
+      '{"imports":{"three":"https://cdn.example/three.js"}}',
+    );
+    expect(home.split('type="importmap"')).toHaveLength(2);
+    expect(home).toContain(expected);
+    expect(home.slice(0, home.indexOf("</head>"))).toContain(expected);
+    for (const route of ["other", "body"])
+      expect(
+        await readFile(join(outDir, route, "index.html"), "utf8"),
+      ).not.toContain('type="importmap"');
+  });
+
+  it("writes the same escaped text in the built page and the dev response (UI13.2)", async () => {
+    const { root, outDir } = await site(twoRoutes(richSource), shared);
+    await buildAdapter(root, "site/landing.config.ts", outDir);
+    const built = await readFile(join(outDir, "index.html"), "utf8");
+    expect(built).toContain(element(richText));
+    expect(
+      JSON.parse(
+        richText.replaceAll("\\u003c", "<").replaceAll("\\u0025", "%"),
+      ),
+    ).toEqual(rich);
+    expect(richText).not.toContain("</script><!--");
+    expect(richText).not.toContain("%");
+
+    const server = await devAdapter(root, "site/landing.config.ts");
+    try {
+      const base = server.resolvedUrls?.local[0];
+      if (!base) throw new Error("dev server did not resolve a local URL");
+      const served = await (await fetch(base)).text();
+      expect(served).toContain(element(richText));
+      const pick = (text: string): string =>
+        text.slice(
+          text.indexOf('<script type="importmap">'),
+          text.indexOf("</script>", text.indexOf('<script type="importmap">')) +
+            "</script>".length,
+        );
+      expect(pick(served)).toBe(pick(built));
+    } finally {
+      await server.close();
+    }
+  });
+
+  it("stands before every module script and module preload in the built page (UI13.3)", async () => {
+    const { root, outDir } = await site(
+      twoRoutes(`{ imports: { three: "https://cdn.example/three.js" } }`),
+      shared,
+    );
+    await buildAdapter(root, "site/landing.config.ts", outDir);
+    const home = await readFile(join(outDir, "index.html"), "utf8");
+    const map = home.indexOf('<script type="importmap">');
+    const later = [
+      ...home.matchAll(
+        /<script[^>]*type="module"|<link[^>]*rel="modulepreload"/g,
+      ),
+    ].map((match) => match.index);
+    expect(
+      home.includes('rel="modulepreload"'),
+      "fixture must make Vite emit a module preload",
+    ).toBe(true);
+    expect(later.length).toBeGreaterThan(1);
+    expect(map).toBeGreaterThanOrEqual(0);
+    for (const index of later) expect(map).toBeLessThan(index);
+  });
+
+  it("stands before every module script in the dev response, /@vite/client included (UI13.4)", async () => {
+    const { root } = await site(
+      twoRoutes(`{ imports: { three: "https://cdn.example/three.js" } }`),
+      shared,
+    );
+    const server = await devAdapter(root, "site/landing.config.ts");
+    try {
+      const base = server.resolvedUrls?.local[0];
+      if (!base) throw new Error("dev server did not resolve a local URL");
+      const served = await (await fetch(base)).text();
+      expect(served, "dev must load the Vite client").toContain(
+        "/@vite/client",
+      );
+      const map = served.indexOf('<script type="importmap">');
+      expect(map).toBeGreaterThanOrEqual(0);
+      const later = [...served.matchAll(/<script[^>]*type="module"/g)].map(
+        (match) => match.index,
+      );
+      expect(later.length).toBeGreaterThan(1);
+      for (const index of later) expect(map).toBeLessThan(index);
+    } finally {
+      await server.close();
+    }
+  });
+});
+
+describe("route import map in a built site (UI13)", () => {
+  const meta = `metadata: { title: "T", description: "D", canonicalUrl: "https://example.test/", openGraph: { title: "O", description: "OD", type: "website", url: "https://example.test/", imageUrl: "https://example.test/og.png" }, twitter: { card: "summary", imageUrl: "https://example.test/og.png" }, icons: [{ rel: "icon", href: "/favicon.svg", type: "image/svg+xml" }] }`;
+
+  async function built(
+    routeExtra: string,
+    config = "",
+  ): Promise<{ root: string; outDir: string; home: () => Promise<string> }> {
+    const root = await mkdtemp(join(tmpdir(), "szd-adapter-"));
+    roots.push(root);
+    const site = join(root, "site");
+    await mkdir(join(site, "src"), { recursive: true });
+    await writeFile(join(site, "base.css"), "body{color:red}", "utf8");
+    await writeFile(
+      join(site, "landing.config.ts"),
+      `export default { styles: ["site/base.css"], ${config} routes: [{ path: "/", entry: "src/main.ts", ${routeExtra} ${meta} }] };`,
+      "utf8",
+    );
+    await writeFile(join(site, "src", "main.ts"), "export {};", "utf8");
+    const outDir = join(site, "dist");
+    return {
+      root,
+      outDir,
+      home: async () => {
+        await buildAdapter(root, "site/landing.config.ts", outDir);
+        return readFile(join(outDir, "index.html"), "utf8");
+      },
+    };
+  }
+
+  const mapElement = /<script type="importmap">[^]*?<\/script>/;
+
+  it("keeps every other head element unchanged beside a map (UI13.5)", async () => {
+    const without = await (await built("")).home();
+    const withMap = await (
+      await built(`importMap: { imports: { a: "https://cdn.example/a.js" } },`)
+    ).home();
+    expect(withMap).toMatch(mapElement);
+    // Vite re-indents the head around the element it hoists, so compare the
+    // markup with the whitespace between tags set aside.
+    const flat = (text: string): string => text.replace(/>\s+</g, "><");
+    expect(flat(withMap.replace(mapElement, ""))).toBe(flat(without));
+    for (const kept of [
+      'rel="canonical"',
+      'property="og:title"',
+      'name="twitter:card"',
+      'rel="icon"',
+    ])
+      expect(withMap).toContain(kept);
+  });
+
+  it("emits {} for an empty map and nothing for an absent or undefined one (UI13.6)", async () => {
+    const empty = await (await built("importMap: {},")).home();
+    expect(empty).toContain('<script type="importmap">{}</script>');
+    const absent = await (await built("")).home();
+    const undef = await (await built("importMap: undefined,")).home();
+    expect(undef).toBe(absent);
+    expect(absent).not.toContain("importmap");
+    const dropped = await (
+      await built(
+        `importMap: { imports: undefined, integrity: { a: undefined } },`,
+      )
+    ).home();
+    expect(dropped).toContain(
+      '<script type="importmap">{"integrity":{}}</script>',
+    );
+  });
+
+  it("refuses a malformed map in the second route: no document for either from build, and dev refuses to start (UI13.10)", async () => {
+    const root = await mkdtemp(join(tmpdir(), "szd-adapter-"));
+    roots.push(root);
+    const site = join(root, "site");
+    await mkdir(join(site, "src"), { recursive: true });
+    await writeFile(
+      join(site, "landing.config.ts"),
+      `export default { routes: [{ path: "/", entry: "src/main.ts", metadata: { title: "T", description: "D" } }, { path: "/two/", entry: "src/main.ts", importMap: { import: {} }, metadata: { title: "T", description: "D" } }] };`,
+      "utf8",
+    );
+    await writeFile(join(site, "src", "main.ts"), "export {};", "utf8");
+    const outDir = join(site, "dist");
+    await expect(
+      buildAdapter(root, "site/landing.config.ts", outDir),
+    ).rejects.toThrow(/'\/two\/'.*"import"/);
+    await expect(readdir(outDir)).rejects.toThrow();
+    await expect(devAdapter(root, "site/landing.config.ts")).rejects.toThrow(
+      /'\/two\/'.*"import"/,
+    );
+  });
+
+  it("holds no shape check of its own outside src/route.ts (UI13.11)", async () => {
+    for (const file of ["adapter.ts", "data.ts"]) {
+      const source = await readFile(join(process.cwd(), "src", file), "utf8");
+      expect(source).not.toMatch(/importMap\.(imports|scopes|integrity)/);
+      expect(source).not.toContain("unknown key");
+    }
+  });
+});

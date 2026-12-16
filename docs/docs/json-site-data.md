@@ -185,6 +185,29 @@ sources:
 }
 ```
 
+An entry route may also carry an `importMap`, with the same shape and the same
+rules as in the TypeScript adapter, and it emits byte-identical text. The field
+stays inside `version: 1`; a package released before it refuses the model as
+having an unknown field, so publish it only once your consumers have upgraded.
+A `body` route that declares one is an error. The JSON key is `importMap`
+(`importmap` is an unknown field).
+
+```json
+{
+  "path": "/",
+  "entry": "src/main.ts",
+  "importMap": {
+    "imports": { "three": "https://cdn.example/three.module.js" }
+  },
+  "metadata": { "title": "Home", "description": "Home page" }
+}
+```
+
+A site under a Content-Security-Policy authorises the emitted element by the hash
+of its exact text: `JSON.stringify` of the map, no spacing, with `<` written as
+`\u003c` and `%` as `\u0025`. A static page has no nonce. A site that brings its
+own Vite plugins gives up the text and order promises.
+
 `dataSourceIds` is valid only on an `entry` route. The generated entry document
 contains its declared sources, and no others, in an inert element immediately
 before its module script:

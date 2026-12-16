@@ -179,7 +179,15 @@ function route(value: unknown, index: number): LandingPageDataRoute {
   const item = record(value, `routes[${index}]`);
   keys(
     item,
-    ["path", "entry", "body", "stylesheet", "metadata", "dataSourceIds"],
+    [
+      "path",
+      "entry",
+      "body",
+      "stylesheet",
+      "metadata",
+      "dataSourceIds",
+      "importMap",
+    ],
     `routes[${index}]`,
   );
   const result = {

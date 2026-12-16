@@ -115,3 +115,24 @@ describe("deploy-pages.yml (UI12)", () => {
     }
   });
 });
+
+describe("vite pin (UI13.12, C40)", () => {
+  it("declares vite at one exact version equal to the locked one", async () => {
+    const manifest = JSON.parse(
+      await readFile(join(root, "package.json"), "utf8"),
+    ) as { dependencies?: Record<string, string> };
+    const lock = JSON.parse(
+      await readFile(join(root, "package-lock.json"), "utf8"),
+    ) as {
+      packages: Record<
+        string,
+        { version?: string; dependencies?: Record<string, string> }
+      >;
+    };
+    const declared = manifest.dependencies?.vite;
+    expect(declared, "vite must be a dependency").toBeDefined();
+    expect(declared).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(lock.packages["node_modules/vite"].version).toBe(declared);
+    expect(lock.packages[""].dependencies?.vite).toBe(declared);
+  });
+});

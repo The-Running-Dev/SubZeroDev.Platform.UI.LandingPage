@@ -744,4 +744,56 @@ describe("JSON source resolution", () => {
       spawnDev(root, ["--source-map", "site/absent.yml"]),
     ).rejects.toThrow(/JSON source map not found at/);
   }, 60000);
+  it("builds a JSON model's route import map byte-identically to a TypeScript adapter's, at version 1 (UI13.7)", async () => {
+    const map = {
+      imports: { three: "https://cdn.example/three.js", "pkg-%MODE%": "</x>" },
+      integrity: { "https://cdn.example/three.js": "sha384-abc" },
+    };
+    const meta = { title: "Home", description: "Home page" };
+    const withModel = await fixture(
+      "version: 1\nsources:\n  landing-page:\n    at: build\n    path: site/landing.json\n    cache: manual\n",
+    );
+    await mkdir(join(withModel, "site", "src"), { recursive: true });
+    await writeFile(
+      join(withModel, "site", "landing.json"),
+      JSON.stringify({
+        version: 1,
+        kind: "adapter",
+        routes: [
+          { path: "/", entry: "src/main.ts", importMap: map, metadata: meta },
+        ],
+      }),
+      "utf8",
+    );
+    await writeFile(
+      join(withModel, "site", "src", "main.ts"),
+      "export {};",
+      "utf8",
+    );
+    await build(withModel);
+
+    const withModule = await mkdtemp(join(tmpdir(), "szd-json-source-"));
+    roots.push(withModule);
+    await mkdir(join(withModule, "site", "src"), { recursive: true });
+    await writeFile(
+      join(withModule, "site", "landing.config.ts"),
+      `export default { routes: [{ path: "/", entry: "src/main.ts", importMap: ${JSON.stringify(map)}, metadata: ${JSON.stringify(meta)} }] };`,
+      "utf8",
+    );
+    await writeFile(
+      join(withModule, "site", "src", "main.ts"),
+      "export {};",
+      "utf8",
+    );
+    await build(withModule);
+
+    const element = /<script type="importmap">[^]*?<\/script>/;
+    const [fromModel, fromModule] = await Promise.all(
+      [withModel, withModule].map((root) =>
+        readFile(join(root, "site", "dist", "index.html"), "utf8"),
+      ),
+    );
+    expect(fromModel.match(element)?.[0]).toBeDefined();
+    expect(fromModel.match(element)?.[0]).toBe(fromModule.match(element)?.[0]);
+  }, 60000);
 });
