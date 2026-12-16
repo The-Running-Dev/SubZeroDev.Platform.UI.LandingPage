@@ -89,6 +89,27 @@ Describe 'Test-DesignDrift' {
             (Invoke-DriftCheck -SlicesPath $path).State | Should -Be 'Clean'
         }
 
+        It 'checkboxes flattened onto one line are still read as criteria' {
+            $path = New-SlicesDoc -Content $script:TwoCriterionDoc
+            Mock Get-TrackerIssue { New-Tracker -Issues @(
+                New-Issue -Number 9 -Title 'S1 — A slice' -Body '**S1 — A slice**  ### Done when  - [x] **S1.1** first - [ ] **S1.2** second'
+            ) }
+
+            (Invoke-DriftCheck -SlicesPath $path).State | Should -Be 'Clean'
+        }
+
+        It 'a flattened body still reports a missing id, and prose citing an id is not a checkbox' {
+            $path = New-SlicesDoc -Content $script:TwoCriterionDoc
+            Mock Get-TrackerIssue { New-Tracker -Issues @(
+                New-Issue -Number 9 -Title 'S1 — A slice' -Body '**S1 — A slice**  See S1.2 for detail.  - [ ] **S1.1** first'
+            ) }
+
+            $r = Invoke-DriftCheck -SlicesPath $path
+
+            $r.State | Should -Be 'Drifted'
+            ($r.Findings | Where-Object Kind -eq 'InDocNotIssue').Detail | Should -Be 'S1.2'
+        }
+
         It 'an id in the doc but not the issue is reported as InDocNotIssue, exit 1' {
             $path = New-SlicesDoc -Content $script:TwoCriterionDoc
             Mock Get-TrackerIssue { New-Tracker -Issues @(
