@@ -359,13 +359,24 @@ async function resolveDataBackedConfig(
   );
 }
 
-/** Whether a source map is present, which is what selects the JSON input path. */
+/**
+ * Whether a source map is present, which is what selects the JSON input path.
+ * Only a path that does not exist counts as absent. A map that exists and cannot
+ * be read is a failure of a declared input (design/20-contract.md, **C12**), not
+ * licence to build a different site, so its error ends the command.
+ */
 async function hasSourceMap(path: string): Promise<boolean> {
   try {
     await readFile(path, "utf8");
     return true;
-  } catch {
-    return false;
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    // ENOTDIR: a parent of the path is a file, so nothing can exist at it.
+    if (code === "ENOENT" || code === "ENOTDIR") return false;
+    throw new Error(
+      `JSON source map '${path}' exists but cannot be read: ${error instanceof Error ? error.message : String(error)}`,
+      { cause: error },
+    );
   }
 }
 
