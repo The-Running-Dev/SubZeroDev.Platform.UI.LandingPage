@@ -178,10 +178,12 @@ function Get-IssueCriteria {
 
     $escapedPrefix = [regex]::Escape($Prefix)
     $ids = [System.Collections.Generic.List[string]]::new()
-    foreach ($line in ($Body -split "`r?`n")) {
-        if ($line -match "^\s*-\s*\[[ xX]\]\s*\*{0,2}$escapedPrefix(?<n>\d+)\.(?<m>\d+)\*{0,2}") {
-            $ids.Add("$Prefix$($Matches['n']).$($Matches['m'])")
-        }
+    # Not line-anchored: an issue body can arrive flattened onto one line (#74 did), and a
+    # checkbox must still count. The marker is the checkbox itself - "- [ ]" or "- [x]" at the
+    # start of the body or after whitespace - so a bare id cited in prose is still not a criterion.
+    $pattern = "(?:^|\s)-\s*\[[ xX]\]\s*\*{0,2}$escapedPrefix(?<n>\d+)\.(?<m>\d+)\*{0,2}"
+    foreach ($m in [regex]::Matches($Body, $pattern)) {
+        $ids.Add("$Prefix$($m.Groups['n'].Value).$($m.Groups['m'].Value)")
     }
     @($ids)
 }
