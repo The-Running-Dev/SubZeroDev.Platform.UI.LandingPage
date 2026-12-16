@@ -610,7 +610,7 @@ describe("JSON source resolution", () => {
     }
   }, 60000);
 
-  it("builds and serves a map-selected generic-family site statically under dev, where a route path without a trailing slash still resolves (UI10.3)", async () => {
+  it("builds and serves a map-selected generic-family site statically under dev, where a route path without a trailing slash is redirected to the page that resolves (UI10.3, UI14.9)", async () => {
     const root = await fixture(
       "version: 1\nsources:\n  landing-page:\n    at: build\n    path: site/landing.json\n    cache: manual\n",
     );
@@ -623,8 +623,14 @@ describe("JSON source resolution", () => {
     try {
       const home = await (await fetch(dev.base)).text();
       expect(home).toContain("<h1>Remote site</h1>");
+      const redirect = await fetch(`${dev.base}/changelog`, {
+        redirect: "manual",
+      });
+      expect(redirect.status).toBe(307);
+      expect(redirect.headers.get("location")).toBe("/changelog/");
       const withoutSlash = await fetch(`${dev.base}/changelog`);
       expect(withoutSlash.status).toBe(200);
+      expect(withoutSlash.url).toBe(`${dev.base}/changelog/`);
       expect(await withoutSlash.text()).toContain("Changelog");
     } finally {
       dev.kill();

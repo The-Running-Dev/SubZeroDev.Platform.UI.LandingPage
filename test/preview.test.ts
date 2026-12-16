@@ -60,20 +60,30 @@ async function listen(outDir: string): Promise<string> {
 function rawGet(
   base: string,
   path: string,
-): Promise<{ status: number; body: string; contentType: string | undefined }> {
+  method = "GET",
+): Promise<{
+  status: number;
+  body: string;
+  contentType: string | undefined;
+  location: string | undefined;
+}> {
   const { hostname, port } = new URL(base);
   return new Promise((resolvePromise, reject) => {
-    const request = httpRequest({ hostname, port, path }, (response) => {
-      const chunks: Buffer[] = [];
-      response.on("data", (chunk: Buffer) => chunks.push(chunk));
-      response.on("end", () =>
-        resolvePromise({
-          status: response.statusCode ?? 0,
-          body: Buffer.concat(chunks).toString("utf8"),
-          contentType: response.headers["content-type"],
-        }),
-      );
-    });
+    const request = httpRequest(
+      { hostname, port, path, method },
+      (response) => {
+        const chunks: Buffer[] = [];
+        response.on("data", (chunk: Buffer) => chunks.push(chunk));
+        response.on("end", () =>
+          resolvePromise({
+            status: response.statusCode ?? 0,
+            body: Buffer.concat(chunks).toString("utf8"),
+            contentType: response.headers["content-type"],
+            location: response.headers.location,
+          }),
+        );
+      },
+    );
     request.on("error", reject);
     request.end();
   });
@@ -107,13 +117,20 @@ async function plainOutDir(root: string): Promise<string> {
 }
 
 describe("static server: resolution and containment", () => {
-  it("serves '/' and a route with and without a trailing slash, and 404s a path naming no file (UI9.1)", async () => {
+  it("serves '/' and a route with a trailing slash, sends one without it to the slash form, and 404s a path naming no file (UI9.1, UI14.9)", async () => {
     const root = await fixtureRoot();
     const outDir = await plainOutDir(root);
     const base = await listen(outDir);
 
     expect((await rawGet(base, "/")).body).toBe("<html>home</html>");
-    expect((await rawGet(base, "/roadmap")).body).toBe("<html>roadmap</html>");
+    const bare = await rawGet(base, "/roadmap");
+    expect(bare.status).toBe(307);
+    expect(bare.location).toBe("/roadmap/");
+    expect(bare.body).toBe("");
+    // A client that follows the redirect receives the page (UI14.9).
+    const followed = await fetch(`${base}/roadmap`);
+    expect(followed.url).toBe(`${base}/roadmap/`);
+    expect(await followed.text()).toBe("<html>roadmap</html>");
     expect((await rawGet(base, "/roadmap/")).body).toBe("<html>roadmap</html>");
     expect((await rawGet(base, "/nope")).status).toBe(404);
   });
@@ -210,6 +227,150 @@ describe("static server: resolution and containment", () => {
   });
 });
 
+describe("static server: trailing-slash redirect (UI14)", () => {
+  async function alphaOutDir(root: string): Promise<string> {
+    const outDir = await plainOutDir(root);
+    await mkdir(join(outDir, "alpha"), { recursive: true });
+    await writeFile(
+      join(outDir, "alpha", "index.html"),
+      "<html>alpha</html>",
+      "utf8",
+    );
+    return outDir;
+  }
+
+  it("answers 307 to the slash form without the page, and 200 for '/alpha/' and '/' (UI14.1)", async () => {
+    const root = await fixtureRoot();
+    const base = await listen(await alphaOutDir(root));
+
+    for (const method of ["GET", "HEAD"]) {
+      const bare = await rawGet(base, "/alpha", method);
+      expect(bare.status).toBe(307);
+      expect(bare.location).toBe("/alpha/");
+      expect(bare.body).toBe("");
+    }
+    const slash = await rawGet(base, "/alpha/");
+    expect(slash.status).toBe(200);
+    expect(slash.body).toBe("<html>alpha</html>");
+    expect((await rawGet(base, "/")).body).toBe("<html>home</html>");
+  });
+
+  it("carries the query unchanged (UI14.3)", async () => {
+    const root = await fixtureRoot();
+    const base = await listen(await alphaOutDir(root));
+
+    expect((await rawGet(base, "/alpha?x=1&y=%2F")).location).toBe(
+      "/alpha/?x=1&y=%2F",
+    );
+    expect((await rawGet(base, "/alpha?")).location).toBe("/alpha/?");
+  });
+
+  async function expectNoRedirect(
+    base: string,
+    root: string,
+    paths: string[],
+  ): Promise<void> {
+    for (const path of paths) {
+      const answer = await rawGet(base, path);
+      expect(answer.status, path).toBe(404);
+      expect(answer.location, path).toBeUndefined();
+      expect(answer.body, path).not.toContain(root);
+    }
+  }
+
+  it("does not redirect to an empty folder, outside the folder served, or to a name that does not exist (UI14.4)", async () => {
+    const root = await fixtureRoot();
+    const outDir = await alphaOutDir(root);
+    await mkdir(join(outDir, "empty"), { recursive: true });
+    await mkdir(join(root, "outside"), { recursive: true });
+    await writeFile(
+      join(root, "outside", "index.html"),
+      "<html>outside</html>",
+      "utf8",
+    );
+    const base = await listen(outDir);
+
+    await expectNoRedirect(base, root, [
+      "/empty",
+      "/../outside",
+      "/%2e%2e/outside",
+      "/nope",
+    ]);
+  });
+
+  // Needs a symbolic link, which this Windows host refuses to create without
+  // elevation; it runs on Linux CI.
+  it("does not redirect through a symbolic link leading outside the folder served (UI14.4)", async () => {
+    const root = await fixtureRoot();
+    const outDir = await alphaOutDir(root);
+    await mkdir(join(outDir, "leaky"), { recursive: true });
+    await symlink(
+      join(root, "secret.json"),
+      join(outDir, "leaky", "index.html"),
+    );
+    await mkdir(join(root, "outside"), { recursive: true });
+    await writeFile(
+      join(root, "outside", "index.html"),
+      "<html>outside</html>",
+      "utf8",
+    );
+    await symlink(join(root, "outside"), join(outDir, "linked"), "dir");
+    const base = await listen(outDir);
+
+    await expectNoRedirect(base, root, ["/leaky", "/linked"]);
+  });
+
+  it("serves a file as before, including one whose name has no extension (UI14.5)", async () => {
+    const root = await fixtureRoot();
+    const outDir = await alphaOutDir(root);
+    await writeFile(join(outDir, "LICENSE"), "plain text", "utf8");
+    const base = await listen(outDir);
+
+    const asset = await rawGet(base, "/assets/app.js");
+    expect(asset.status).toBe(200);
+    expect(asset.body).toBe("console.log('js')");
+    const bare = await rawGet(base, "/LICENSE");
+    expect(bare.status).toBe(200);
+    expect(bare.body).toBe("plain text");
+  });
+
+  it("never answers with a Location naming another host (UI14.7)", async () => {
+    const root = await fixtureRoot();
+    const outDir = await alphaOutDir(root);
+    // A folder named like a host, so that `//example.com/alpha` reaches a page
+    // too when the target is read as a path.
+    await mkdir(join(outDir, "example.com", "alpha"), { recursive: true });
+    await writeFile(
+      join(outDir, "example.com", "alpha", "index.html"),
+      "<html>host-named</html>",
+      "utf8",
+    );
+    const base = await listen(outDir);
+
+    let reached = 0;
+    for (const target of [
+      "//alpha",
+      "/\\alpha",
+      "//example.com/alpha",
+      "/\\example.com/alpha",
+    ]) {
+      const answer = await rawGet(base, target);
+      if (answer.status !== 307) continue;
+      reached += 1;
+      const resolved = new URL(answer.location ?? "", base);
+      expect(resolved.origin, target).toBe(new URL(base).origin);
+    }
+    // `//alpha` is read as a path on every platform, so it must redirect: a
+    // server appending a slash to the target it was sent would answer
+    // `//alpha/`, which a browser reads as the host `alpha`.
+    expect(reached).toBeGreaterThanOrEqual(2);
+    expect((await rawGet(base, "//alpha")).location).toBe("/alpha/");
+    expect((await rawGet(base, "//example.com/alpha")).location).toBe(
+      "/example.com/alpha/",
+    );
+  });
+});
+
 describe("static server: real built trees", () => {
   it("serves a custom-adapter build's routes with a Content-Type its module script executes under (UI9.1, UI9.2)", async () => {
     const root = await fixtureRoot();
@@ -240,7 +401,10 @@ describe("static server: real built trees", () => {
     expect(scriptResponse.status).toBe(200);
     expect(scriptResponse.contentType).toContain("javascript");
 
-    expect((await rawGet(base, "/roadmap")).body).toContain(
+    // Without the slash it is the redirect, and a client following it gets the
+    // page (UI14.9).
+    expect((await rawGet(base, "/roadmap")).location).toBe("/roadmap/");
+    expect(await (await fetch(`${base}/roadmap`)).text()).toContain(
       "<title>Roadmap</title>",
     );
     expect((await rawGet(base, "/roadmap/")).body).toContain(
@@ -270,7 +434,10 @@ describe("static server: real built trees", () => {
     const base = await listen(outDir);
 
     expect((await rawGet(base, "/")).contentType).toContain("text/html");
-    expect((await rawGet(base, "/changelog")).body).toContain("Changelog");
+    expect((await rawGet(base, "/changelog")).location).toBe("/changelog/");
+    expect(await (await fetch(`${base}/changelog`)).text()).toContain(
+      "Changelog",
+    );
     expect((await rawGet(base, "/changelog/")).body).toContain("Changelog");
     expect((await rawGet(base, "/assets/szd-base.css")).contentType).toContain(
       "text/css",
@@ -374,7 +541,7 @@ describe("preview command", () => {
 });
 
 describe("generic dev", () => {
-  it("serves through the shared static server: no-trailing-slash resolves, a query no longer 404s, and every 200 carries a Content-Type (UI9.7)", async () => {
+  it("serves through the shared static server: no-trailing-slash redirects to a page that resolves, a query no longer 404s, and every 200 carries a Content-Type (UI9.7, UI14.9)", async () => {
     const root = await fixtureRoot();
     await mkdir(join(root, "site"), { recursive: true });
     await writeFile(join(root, "README.md"), "# Example\n\nBody.\n", "utf8");
@@ -386,9 +553,12 @@ describe("generic dev", () => {
 
     const dev = await spawnServer(root, "dev", ["--port", "0"]);
     const withoutSlash = await rawGet(dev.base, "/changelog");
-    expect(withoutSlash.status).toBe(200);
-    expect(withoutSlash.contentType).toContain("text/html");
-    expect(withoutSlash.body).toContain("Changelog");
+    expect(withoutSlash.status).toBe(307);
+    expect(withoutSlash.location).toBe("/changelog/");
+    const followed = await fetch(`${dev.base}/changelog`);
+    expect(followed.status).toBe(200);
+    expect(followed.headers.get("content-type")).toContain("text/html");
+    expect(await followed.text()).toContain("Changelog");
 
     const withQuery = await rawGet(dev.base, "/index.html?v=1");
     expect(withQuery.status).toBe(200);

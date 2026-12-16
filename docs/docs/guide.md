@@ -532,9 +532,15 @@ been since the last one ran.
 
 One static server implementation serves both `preview` and generic `dev`, so
 the two cannot disagree about how a request resolves. A request path is
-percent-decoded once and resolved against `outDir`; a path that is `/`, ends
-in `/`, or names a directory resolves to that directory's `index.html`, so a
-route path and the URL a reader types for it name the same document. A query
+percent-decoded once and resolved against `outDir`; a path that is `/` or ends in
+`/` resolves to that directory's `index.html`. A path that names a directory
+without its trailing slash is answered with a `307` redirect to the slash form,
+keeping its query, so a page has one address and a relative link on it resolves
+the same way however a reader arrived. `dev` redirects an adapter site's route
+the same way. The redirect is a convenience of these two local servers, not a
+promise about the deployed host, whose own rules decide what `/roadmap` does
+there. It is temporary because a browser may remember a permanent one and apply
+it to the next site served on the same port. A query
 string or fragment never reaches the filesystem. A path resolving outside
 `outDir` is never read — it is a 404, the same response given to a path naming
 no file, and neither response carries filesystem detail. Every 200 carries a

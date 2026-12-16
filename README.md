@@ -33,7 +33,9 @@ optional `site/theme.css`, and optional `site/public/`. The build writes
   resolved ends `dev` before it starts listening. Declared site-wide `styles`
   are linked and served here as well as in the build; `#szd-json-sources` is
   emitted here too wherever a prefetch has run, byte-identical to the build-time
-  script for the same route.
+  script for the same route. Both `dev` and `preview` answer a page address
+  without its trailing slash with a `307` redirect to the slash form — a local
+  convenience, not a promise about the deployed host.
 - `preview` builds, then serves the real built output — the same tree `build`
   writes, fingerprinted asset names and all — on `--out-dir` (default
   `site/dist/`) and `--port` (default `4173`).

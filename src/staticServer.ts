@@ -65,22 +65,51 @@ async function resolveTarget(
   root: string,
   realRoot: string,
   pathname: string,
-): Promise<string | undefined> {
+): Promise<{ target: string; rewritten: boolean } | undefined> {
   const candidate = resolveWithinRoot(root, pathname);
   if (!candidate) return undefined;
   let target = candidate;
+  let rewritten = false;
   if (pathname.endsWith("/")) {
     target = join(candidate, "index.html");
   } else {
     const stats = await stat(candidate).catch(() => undefined);
-    if (stats?.isDirectory()) target = join(candidate, "index.html");
+    if (stats?.isDirectory()) {
+      target = join(candidate, "index.html");
+      rewritten = true;
+    }
   }
   try {
     await assertWithinResolved(realRoot, target, "Requested path");
   } catch {
     return undefined;
   }
-  return target;
+  return { target, rewritten };
+}
+
+/**
+ * The address a page asked for without its trailing slash is sent to: the
+ * pathname with one added, then the query (and fragment, which a client never
+ * sends) exactly as it arrived. A leading run of `/` and `\` is collapsed to a
+ * single `/` first, because a `Location` beginning `//` or `/\` is read by a
+ * browser as a host, not a path — appending a slash to the target it was sent
+ * would turn `//alpha` into a redirect to the host `alpha` (**C39**). Shared
+ * with the adapter dev server so the two cannot disagree about it.
+ */
+export function slashLocation(pathname: string, rest: string): string {
+  const path = pathname.replace(/^[/\\]+/, "/");
+  return (path.endsWith("/") ? path : `${path}/`) + rest;
+}
+
+/**
+ * The query and fragment of a request target as sent, including their first
+ * `?` or `#`; empty when it has neither. Cut at the same character
+ * `pathnameOf` cuts at, so the two partition the target.
+ */
+export function queryOf(requestTarget: string | undefined): string {
+  const target = requestTarget ?? "";
+  const end = target.search(/[?#]/);
+  return end === -1 ? "" : target.slice(end);
 }
 
 /**
@@ -110,20 +139,31 @@ export function createStaticServer(outDir: string): Server {
   const realRoot = realpathSync(root);
   return createServer((request, response) => {
     void (async () => {
-      const target = await resolveTarget(
-        root,
-        realRoot,
-        pathnameOf(request.url),
-      );
+      const pathname = pathnameOf(request.url);
+      const resolved = await resolveTarget(root, realRoot, pathname);
+      const target = resolved?.target;
       const data = target
         ? await readFile(target).catch(() => undefined)
         : undefined;
-      if (!data || !target) {
+      if (!data || !resolved) {
         response.writeHead(404);
         response.end("Not found");
         return;
       }
-      response.writeHead(200, { "Content-Type": contentTypeFor(target) });
+      // Decided only now, after containment and a successful read, so the slash
+      // form is promised only where it would return a document (**C39**).
+      // Temporary, because a browser remembers a permanent redirect and would
+      // apply it to the next site served on this port.
+      if (resolved.rewritten) {
+        response.writeHead(307, {
+          Location: slashLocation(pathname, queryOf(request.url)),
+        });
+        response.end();
+        return;
+      }
+      response.writeHead(200, {
+        "Content-Type": contentTypeFor(resolved.target),
+      });
       response.end(data);
     })();
   });

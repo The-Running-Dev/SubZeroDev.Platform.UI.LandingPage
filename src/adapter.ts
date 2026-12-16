@@ -24,6 +24,7 @@ import {
   assertWithinOrThrow,
   assertWithinResolved,
 } from "./paths.js";
+import { queryOf, slashLocation } from "./staticServer.js";
 
 async function exists(path: string): Promise<boolean> {
   try {
@@ -590,6 +591,19 @@ export async function devAdapter(
               );
               if (!route) {
                 next();
+                return;
+              }
+              // A declared route asked for without its trailing slash goes to
+              // the slash form, decided before any document is generated
+              // (**C39**). The location is built from the route's own path, not
+              // from the target as sent, so no request can turn it into a host.
+              if (!pathname.endsWith("/")) {
+                response.statusCode = 307;
+                response.setHeader(
+                  "Location",
+                  slashLocation(route.path, queryOf(request.url)),
+                );
+                response.end();
                 return;
               }
               const document = await devServer.transformIndexHtml(
