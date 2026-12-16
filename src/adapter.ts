@@ -15,7 +15,11 @@ import { tsImport } from "tsx/esm/api";
 import type { LandingPageConfig, LandingPageDataConfig } from "./index.js";
 import type { SourceMap } from "subzerodev-data-json";
 import { assertRoute, assertUniquePaths, isBodyRoute } from "./route.js";
-import { assertWithinOrThrow, assertWithinResolved } from "./paths.js";
+import {
+  assertPublicDirWithin,
+  assertWithinOrThrow,
+  assertWithinResolved,
+} from "./paths.js";
 
 async function exists(path: string): Promise<boolean> {
   try {
@@ -267,6 +271,24 @@ async function readStyles(
 }
 
 /**
+ * The public folder an adapter site uses, declared or the default beside the
+ * adapter, refused where it resolves outside the repository root (**C42**).
+ */
+async function resolvePublicDir(
+  root: string,
+  siteRoot: string,
+  declared: string | undefined,
+): Promise<string> {
+  const folder = declared ? resolve(root, declared) : join(siteRoot, "public");
+  await assertPublicDirWithin(
+    root,
+    declared ?? relative(root, folder).replaceAll("\\", "/"),
+    folder,
+  );
+  return folder;
+}
+
+/**
  * Resolves the public directory Vite copies, staging the site-wide stylesheets
  * into a copy of it when any are declared. Writing them to the output directory
  * after the build instead would leave every emitted href unresolved at build
@@ -274,15 +296,10 @@ async function readStyles(
  * naming a file that was never written would reach production silently.
  */
 async function stagePublicDir(
-  root: string,
-  siteRoot: string,
-  declared: string | undefined,
+  publicDir: string,
   styles: readonly SiteStyle[],
   temporary: string,
 ): Promise<string> {
-  const publicDir = declared
-    ? resolve(root, declared)
-    : join(siteRoot, "public");
   if (styles.length === 0) return publicDir;
   const staged = join(temporary, ".public");
   await mkdir(staged, { recursive: true });
@@ -335,19 +352,18 @@ export async function buildAdapterConfig(
 ): Promise<void> {
   for (const route of config.routes) assertRoute(route);
   assertUniquePaths(config.routes);
+  const checkedPublicDir = await resolvePublicDir(
+    root,
+    siteRoot,
+    config.publicDir,
+  );
   const styles = await readStyles(root, config.styles);
   const styleHrefs = styles.map((style) => style.href);
   const temporary = join(siteRoot, `.szd-tmp-${process.pid}`);
   await rm(temporary, { recursive: true, force: true });
   await mkdir(temporary, { recursive: true });
   try {
-    const publicDir = await stagePublicDir(
-      root,
-      siteRoot,
-      config.publicDir,
-      styles,
-      temporary,
-    );
+    const publicDir = await stagePublicDir(checkedPublicDir, styles, temporary);
     const input: Record<string, string> = {};
     for (const route of config.routes) {
       const output = outputEntry(route.path);
@@ -499,6 +515,7 @@ export async function devAdapter(
   if (resolved) for (const route of resolved.routes) assertRoute(route);
   assertUniquePaths(config.routes);
   const siteRoot = dirname(adapterPath);
+  const publicDir = await resolvePublicDir(root, siteRoot, config.publicDir);
   const allowed = [
     siteRoot,
     ...(config.allow ?? []).map((item) => resolve(root, item)),
@@ -506,10 +523,9 @@ export async function devAdapter(
   const server = await createServer({
     root: siteRoot,
     configFile: false,
-    // Resolved exactly as `stagePublicDir` resolves it for the build, so a
-    // declared public directory is served here too; left unset otherwise, where
-    // Vite's own default is already the `<siteRoot>/public` the build uses.
-    ...(config.publicDir ? { publicDir: resolve(root, config.publicDir) } : {}),
+    // Resolved and contained exactly as the build does (**C42**), the default
+    // included, so Vite never falls back to a folder this check has not seen.
+    publicDir,
     server: { fs: { allow: allowed } },
     plugins: [
       {

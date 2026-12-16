@@ -90,7 +90,11 @@ This is the default with no other files present. The builder renders
 escaping it, because this Markdown exists to become markup. An optional
 `site/README.md` supplies supplemental content, an optional `site/theme.css`
 is loaded after the base stylesheet, and an optional `site/public/` is copied
-into the output. The DOM and CSS surface this mode renders into is the
+into the output. The public folder must be inside the repository: one that
+resolves outside it, by path or through a link, ends the command with an error,
+whichever way it was declared (`--public-dir`, a JSON model, or an adapter) and
+under `build`, `check`, `preview` and `dev`. A folder that does not exist is
+skipped. The DOM and CSS surface this mode renders into is the
 [generic contract](#generic-css-and-dom-contract) below.
 
 ## Custom TypeScript adapter

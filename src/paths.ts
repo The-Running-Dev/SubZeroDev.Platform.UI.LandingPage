@@ -1,4 +1,4 @@
-import { realpath } from "node:fs/promises";
+import { access, realpath } from "node:fs/promises";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 
 /**
@@ -57,4 +57,27 @@ export async function assertWithinOrThrow(
   } catch (cause) {
     throw new Error(message, { cause });
   }
+}
+
+/**
+ * Refuses a public folder that resolves outside `root` (design/20-contract.md,
+ * **C42**). `declared` is the path as written, for the message; `folder` is it
+ * resolved against the root. A folder that is absent, or a link whose target is
+ * absent, is not an error: nothing is copied or served from it.
+ */
+export async function assertPublicDirWithin(
+  root: string,
+  declared: string,
+  folder: string,
+): Promise<void> {
+  try {
+    await access(folder);
+  } catch {
+    return;
+  }
+  const actual = await realpath(folder);
+  await assertWithinOrThrow(
+    () => assertWithin(root, folder, `Public folder '${declared}'`),
+    `Public folder '${declared}' resolves to '${actual}', outside the repository root.`,
+  );
 }

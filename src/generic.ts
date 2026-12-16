@@ -9,7 +9,11 @@ import { unified } from "unified";
 import { baseCss } from "./baseCss.js";
 import { inferRepository } from "./git.js";
 import type { GenericLandingPageData, LandingPageMarkdown } from "./data.js";
-import { assertWithin, assertWithinOrThrow } from "./paths.js";
+import {
+  assertPublicDirWithin,
+  assertWithin,
+  assertWithinOrThrow,
+} from "./paths.js";
 
 export type GenericOptions = {
   root: string;
@@ -196,6 +200,11 @@ function documentHtml(
 export async function buildGeneric(options: GenericOptions): Promise<void> {
   const readmePath = resolve(options.root, options.readme);
   const changelogPath = resolve(options.root, options.changelog);
+  await assertPublicDirWithin(
+    options.root,
+    options.publicDir,
+    resolve(options.root, options.publicDir),
+  );
   if (!(await exists(readmePath)))
     throw new Error(`README not found at '${readmePath}'.`);
   if (!(await exists(changelogPath)))
@@ -274,6 +283,12 @@ export async function buildGenericData(
   data: GenericLandingPageData,
   basePath?: string,
 ): Promise<void> {
+  const declaredPublic = data.publicDir ?? "site/public";
+  await assertPublicDirWithin(
+    root,
+    declaredPublic,
+    resolve(root, declaredPublic),
+  );
   await mkdir(outDir, { recursive: true });
   const home = await readMarkdown(data.home, root, outDir);
   const headings = h1s(home.source);
@@ -294,7 +309,7 @@ export async function buildGenericData(
     siteReadme: "",
     changelog: "",
     css: "",
-    publicDir: data.publicDir ?? "site/public",
+    publicDir: declaredPublic,
     outDir,
     title,
     description,
