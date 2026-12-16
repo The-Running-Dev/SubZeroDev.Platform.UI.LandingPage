@@ -521,3 +521,165 @@ a clean install — if the criteria cannot be checked without a parser, stop and
 ask rather than adding one. Publishing an npm version or bumping
 `package.json`. Changing `--base-path`'s normalisation, or which forms it
 reaches.
+
+### UI13 — A page can name where its modules come from
+
+**Status:** not started
+
+Delivers: for a developer whose page loads a library from a content delivery
+network, a way to say so in the site's own declaration. The page that asks for it
+arrives in production, and in local development, with the browser's lookup table
+for module names already in place before any script runs. A mistake in how that
+table is written stops the build with the page and the mistake named, where today
+the table is thrown away without a word and the page breaks in the visitor's
+browser.
+
+Touches: `src/index.ts`, `src/route.ts`, `src/data.ts`, `src/adapter.ts`,
+`package.json`, `package-lock.json`, `README.md`, `docs/docs/guide.md`,
+`docs/docs/json-site-data.md`, `design/20-contract.md`, `test/index.test.ts`,
+`test/adapter.test.ts`, `test/json-source.test.ts`, `test/delivery.test.ts`
+
+Depends on: none
+
+Ordered first because it carries the one bet this design makes on somebody
+else's code: that Vite moves a declared map ahead of every script it injects and
+leaves the map's text alone, in a build and in `dev`. UI13.2 to UI13.4 prove it.
+If one of them cannot be met at the Vite version this repository has locked, stop
+and report it: the remedy is a design question, not a workaround.
+
+Acceptance:
+
+- UI13.1 An entry route declaring
+  `importMap: { imports: { three: "https://cdn.example/three.js" } }` builds to a
+  document whose head holds exactly one
+  `<script type="importmap">{"imports":{"three":"https://cdn.example/three.js"}}</script>`,
+  with no whitespace between the text and either tag. In the same build, a second
+  entry route that declares no map, and a body route, hold no
+  `type="importmap"` element.
+- UI13.2 For a map holding the key `pkg-%MODE%`, a value containing
+  `</script><!--`, an integer-like key declared after a named one, and all three
+  of `imports`, `scopes` and `integrity`, the element's text equals
+  `JSON.stringify` of the declared value with every `<` written as `\u003c` and
+  every `%` as `\u0025`, and parsing that text gives back the declared value.
+  Asserted over the document `build` writes and over the body `dev` answers with,
+  and the two texts are equal byte for byte (**C37**).
+- UI13.3 In a built site whose two entry routes share an imported module, so that
+  the bundler emits a `<link rel="modulepreload">`, the declared map stands
+  before every `<script type="module">` and every module preload in the document
+  (**C38**). The test fails if the fixture's document holds no module preload.
+- UI13.4 In the `dev` response for that route, the declared map stands before
+  every `<script type="module">`, the one loading `/@vite/client` included
+  (**C38**). The test fails if the response does not load `/@vite/client`.
+- UI13.5 An entry route declaring a map together with a canonical URL, social
+  metadata, icons and a stylesheet still emits each of those elements, with the
+  text it has when the map is removed from the declaration.
+- UI13.6 `importMap: {}` emits the element holding `{}`. A route whose
+  `importMap` is absent, and one where it is `undefined`, build to the same
+  document as each other, holding no such element. A field or a key inside a map
+  whose value is `undefined` is left out of the text and is not an error.
+- UI13.7 A JSON adapter model whose entry route declares a map builds to a
+  document whose element is byte-identical to the one the same map produces from a
+  TypeScript adapter module, and the model stays at `version: 1`.
+- UI13.8 Each of these is refused, from a TypeScript adapter module and, where
+  JSON can express it, from a JSON model: a map that is `null`, a string or an
+  array; a key other than `imports`, `scopes` and `integrity`, such as `import`;
+  `imports`, `scopes` or `integrity` that is `null` or an array; a value in
+  `imports` or `integrity` that is not a string; and a scope that is not a map of
+  strings. From a TypeScript adapter module, a `Map` and a class instance are
+  refused in each of those places, and an object whose prototype is `null` is
+  accepted (**C36**). Each message names the route's path and the offending key,
+  or `importMap` where the map itself is at fault.
+- UI13.9 A body route declaring `importMap` is refused, naming the route, on both
+  input surfaces. A JSON route spelling the field `importmap` is still refused as
+  an unknown field.
+- UI13.10 Where the second of two routes declares a malformed map, `build` exits
+  non-zero and writes no document for either, and `dev` refuses to start.
+- UI13.11 The shape is decided in `src/route.ts` `assertRoute` alone: `src/data.ts`
+  only admits the field, and `src/adapter.ts` holds no check of its own.
+- UI13.12 `package.json` declares `vite` at one exact version, equal to the
+  version `package-lock.json` resolves, with no range operator. A test reads both
+  files and fails if the manifest goes back to a range (**C40**).
+- UI13.13 The package exports the type `LandingPageImportMap` as the contract
+  declares it, and the entry route is the only route form that gains the field.
+  In the same commit the contract's scaffold for it becomes a pointer to
+  `src/index.ts`, and every mark in `design/20-contract.md` saying that the import
+  map or the exact Vite version is not yet in the tree is removed. The marks on
+  **C39** stay.
+- UI13.14 `docs/docs/guide.md` shows an entry route that declares a map, and
+  `docs/docs/json-site-data.md` shows the same in JSON. The guide also states how
+  a site under a content security policy authorizes the element, that the bundler
+  still bundles its own copy of a mapped package the entry imports by name, and
+  that a site bringing its own Vite plugins gives up the promises on text and
+  order (**C23**).
+
+Out of scope: marking a mapped package as external so the bundler leaves it out,
+which is #93 and needs its own contract. Checking that a specifier, an address or
+an integrity value is right, or fetching one. Emitting a policy hash or a nonce.
+Building a map from what the entry imports, sharing one between routes, or
+sorting its keys. A general way to add elements to the head. The trailing-slash
+redirect, which is UI14 even though a relative address in a map is what exposes
+the need for it. Moving to a newer Vite than the one already locked. Publishing an
+npm version or bumping this package's own.
+
+### UI14 — A page has one address on the local servers
+
+**Status:** not started
+
+Delivers: for a developer checking a site on their own machine, the same address
+for a page that a visitor will use. Leaving the final slash off now takes the
+browser to the page's real address instead of showing the page at a second one,
+where every relative link, image and script on it points somewhere else. What
+works locally is then what works once the site is live.
+
+Touches: `src/staticServer.ts`, `src/adapter.ts`, `README.md`,
+`docs/docs/guide.md`, `design/20-contract.md`, `test/preview.test.ts`,
+`test/adapter.test.ts`, `test/json-source.test.ts`
+
+Depends on: none
+
+Acceptance:
+
+- UI14.1 Under `preview`, for a built site holding `alpha/index.html`, a request
+  for `/alpha` is answered `307` with `Location: /alpha/`, and the response does
+  not carry the page. `/alpha/` and `/` are answered `200` with their documents, as
+  they are today (**C39**).
+- UI14.2 Under `dev` on an adapter site declaring the route `/alpha/`, a request
+  for `/alpha` gets the same answer, with `GET` and with `HEAD`, and `/alpha/` is
+  answered `200`. Generic `dev` answers as `preview` does.
+- UI14.3 The query is carried unchanged on both servers: `/alpha?x=1&y=%2F` is
+  redirected to `/alpha/?x=1&y=%2F`.
+- UI14.4 On the static server there is no redirect where the form with the slash
+  would return no document. Each of these is a 404: a directory holding no
+  `index.html`; a directory whose `index.html` is a symbolic link leading outside
+  the served folder; a directory that is itself such a link; `/../outside` and
+  its percent-encoded form; and a name that does not exist (**C6**).
+- UI14.5 A file is served as before: `/assets/app.js` is answered `200` with its
+  bytes, and so is a file whose name has no extension.
+- UI14.6 Under adapter `dev`, a path that is not a declared route is passed on to
+  Vite exactly as today, with or without its trailing slash.
+- UI14.7 No answer sends a browser to another host. For each of the request
+  targets `//alpha`, `/\alpha`, `//example.com/alpha` and `/\example.com/alpha`,
+  sent unaltered over a socket to each server, either the answer is not a redirect
+  or its `Location`, resolved by `new URL(location, <the server's origin>)`, has
+  the server's own origin. The run includes a served folder and a declared route
+  for which at least one of these targets does reach a page, so that the test
+  fails against a server that only appends a slash to the target it was sent.
+- UI14.8 Under adapter `dev`, the redirect is decided before any document is
+  generated: with a consumer plugin that counts its `transformIndexHtml` calls, a
+  request for `/alpha` leaves the count where it was and a request for `/alpha/`
+  raises it by one.
+- UI14.9 A client that follows redirects and asks for `/alpha` receives the page.
+  The tests for UI9.1, UI9.7 and UI10.3, which say the form without the slash
+  resolves, hold in that sense and are updated to assert the redirect.
+- UI14.10 `README.md` or `docs/docs/guide.md` states that both local servers
+  redirect a page address without its trailing slash, and that the redirect is a
+  local convenience and not a promise about the host the site is deployed to. Every
+  mark in `design/20-contract.md` saying that **C39** is not yet in the tree is
+  removed.
+
+Out of scope: a permanent redirect, which a browser would remember and apply to
+the next site served on the same port. Redirecting the other way, from
+`/alpha/index.html` to `/alpha/`. Changing what Vite answers for a path that is
+not a declared route. Imitating any particular host's redirect rules, or checking
+what a deployed host does. Refusing a relative address in an import map. Rewriting
+UI9's or UI10's criteria. Publishing an npm version.
