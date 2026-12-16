@@ -524,7 +524,7 @@ reaches.
 
 ### UI13 — A page can name where its modules come from
 
-**Status:** not started
+**Status:** complete
 
 Delivers: for a developer whose page loads a library from a content delivery
 network, a way to say so in the site's own declaration. The page that asks for it
