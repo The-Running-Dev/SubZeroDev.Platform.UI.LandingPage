@@ -1249,6 +1249,49 @@ already refused unless it is marked.
 Reversibility: the marker's name, expensive once published. The rest, cheap:
 allowing a refused case later breaks no one.
 
+### 2026-12-16 — A public folder outside the repository is refused, whoever names it
+
+Context: issue #96, and red-team finding F3 of 2026-12-15. `publicDir` is resolved
+and copied with no containment check. It can arrive in a site model fetched from a
+server the consumer does not control, so that server can choose a folder of the
+build machine to publish. It can also come from `--public-dir` or from the
+consumer's own adapter, which the consumer wrote.
+Chosen: one rule for every origin. A public folder that resolves outside the
+repository root is refused, whether a site model, the flag or the adapter named it.
+Rejected: **refusing it only where a JSON site model names it** — it would keep a
+`--public-dir ../shared` layout in a monorepo working, but the code would have to
+track where each value came from, and the contract would carry two rules for one
+field.
+Reversibility: cheap. Allowing a trusted origin later breaks no one. The change
+itself is breaking: a site that names a folder outside its repository stops
+building until that folder moves inside. No documented use or test relies on one.
+
+### 2026-12-16 — What the #96 contract amendment fixes that the decision left open
+
+Context: `/contract` wrote the rule as **C42**. The decision gives the rule and not
+when the check runs, what becomes of a folder that is missing or not declared, or
+where the rule stops.
+Chosen: **a new invariant, beside C33.** C33 says how a path is compared, and C42
+says that this path must be. **The check comes before any other output is written.**
+Today the public folder is reached after the stylesheets and assets. **A folder
+that does not exist stays a skipped copy**, even where its path leaves the
+repository, because there is nothing in it to publish. **The defaults are
+checked too.** A default can be a link, and an adapter outside the repository has
+its default public folder beside it. **The check is on the folder and not on what
+is inside it.**
+Rejected: **widening C33** — it has a list of call sites held by code, and a
+pending one among them would blur which are held. **Refusing a missing folder that
+points outside** — the shared check resolves links and cannot run on a path that
+is not there, so this needs a second, weaker comparison that protects nothing.
+**Trusting the defaults** — they need an exception in the code and in the rule, and
+the exception is wrong for a link. **Checking every link inside the folder** — only
+someone who can already write to the repository can put one there, and a site model
+cannot. **Refusing the repository root as the public folder** — it would stop one
+over-wide choice and none of its subfolders, and which folders inside are fit to
+publish is not something the tool can know.
+Reversibility: cheap. Each is a check that can be tightened or loosened without
+changing an interface.
+
 ## Open
 
 Staging only. Once an item becomes a GitHub issue, `/track` removes it from here.
