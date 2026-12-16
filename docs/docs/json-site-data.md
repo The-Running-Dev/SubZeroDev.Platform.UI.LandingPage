@@ -138,7 +138,10 @@ declaration order, ahead of a body route's own `stylesheet`.
 
 The entry module is yours to write — the example below names `src/main.ts`
 relative to `site/`, so create `site/src/main.ts` before building. `publicDir` is
-optional and skipped when the directory does not exist.
+optional and skipped when the directory does not exist. It must resolve inside
+the repository, for a generic model and an adapter one alike: a model cannot
+choose to publish a folder outside it, and a `publicDir` that does ends the
+command with an error naming it. Move the folder inside the repository.
 
 ```yaml
 # site/sources.public.yml
