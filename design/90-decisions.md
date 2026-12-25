@@ -1392,6 +1392,18 @@ the built scripts**: it shows an import was left bare, not that the page and the
 gadget got one object, and it says nothing about `dev`.
 Reversibility: cheap. It is a development dependency behind one test file.
 
+### 2026-12-25 — UI16: `dev` accepts a default import that a build rejects
+
+Context: **UI16.2** has a mapped module with no default export load under `dev`.
+The server does not know what a mapped module exports, so the module it serves
+always has a default export, read off the namespace.
+Chosen: keep it, and state the difference in the guide. A default import of such
+a module is `undefined` under `dev`, and the built page fails to link.
+Rejected: re-exporting `default` by name, which fails to link every mapped module
+that has none, against **UI16.2**. Fetching the mapped module from the server to
+read its exports, because no mapped address is ever resolved (**C43**).
+Reversibility: cheap. It adds no interface.
+
 ## Open
 
 Staging only. Once an item becomes a GitHub issue, `/track` removes it from here.
