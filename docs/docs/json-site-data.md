@@ -208,6 +208,30 @@ of its exact text: `JSON.stringify` of the map, no spacing, with `<` written as
 `\u003c` and `%` as `\u0025`. A static page has no nonce. A site that brings its
 own Vite plugins gives up the text and order promises.
 
+To share one copy of a library between the page and the modules it loads at run
+time, list it in the model's `external` and map it on the route:
+
+```json
+{
+  "version": 1,
+  "kind": "adapter",
+  "external": ["three"],
+  "routes": [
+    {
+      "path": "/",
+      "entry": "src/main.ts",
+      "importMap": {
+        "imports": { "three": "https://cdn.example/three.module.js" }
+      },
+      "metadata": { "title": "Home", "description": "Home page" }
+    }
+  ]
+}
+```
+
+The rules are those of the TypeScript adapter, in the guide under _Shared
+libraries_.
+
 `dataSourceIds` is valid only on an `entry` route. The generated entry document
 contains its declared sources, and no others, in an inert element immediately
 before its module script:

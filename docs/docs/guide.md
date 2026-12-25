@@ -195,10 +195,42 @@ element by the hash of that exact text: compute it from the map you declared,
 with both escapes applied. A static page has no response to carry a nonce, and
 the package emits neither a hash nor a nonce.
 
-A map does not stop the bundler bundling its own copy of a mapped package that
-the entry imports by name; keeping it external is a separate concern (#93). A
-site that brings its own Vite `plugins` gives up the text and order promises
+A map alone does not stop the bundler bundling its own copy of a mapped package that the entry imports by name; list the name in `external` for that (see _Shared libraries_). A site that brings its own Vite `plugins` gives up the text and order promises
 above, since a plugin may rewrite the document (see _Consumer Vite plugins_).
+
+### Shared libraries
+
+A page and the modules it loads at run time often use the same library. To give
+them one copy, list the library in the site's `external` and name it in the
+route's import map:
+
+```ts
+export default defineLandingPage({
+  external: ["three"],
+  routes: [
+    {
+      path: "/",
+      entry: "src/main.ts",
+      importMap: {
+        imports: { three: "https://cdn.example/three.module.js" },
+      },
+      metadata: { title: "Home", description: "Home page" },
+    },
+  ],
+});
+```
+
+The build leaves every import of a listed name for the browser to resolve through
+the map, a bundled dependency's `import` and `require` included.
+
+- An entry is one exact name. `three` does not cover `three/addons/x.js`, so list
+  every name your code and its dependencies import from a library.
+- Every entry must be named by some route's map, and every route whose scripts
+  import a listed name must name it in its own map. The build stops otherwise.
+- A web worker has no import map, so it gets a copy of its own.
+- A site with its own Vite `plugins` gives up this promise, since a plugin may
+  resolve a listed name first.
+- `dev` does not honour the list yet: there the page still gets its own copy.
 
 ### Site-wide stylesheets
 

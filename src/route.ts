@@ -124,3 +124,59 @@ export function assertRoute(route: LandingPageRoute): void {
       `Route '${fields.path}' declares a stylesheet containing '</style'.`,
     );
 }
+
+/**
+ * Whether a map names a specifier the way a browser matches it: a key of
+ * `imports`, or of any one scope, equals it or ends in `/` and is its start.
+ */
+export function namesSpecifier(
+  route: LandingPageRoute,
+  specifier: string,
+): boolean {
+  if (isBodyRoute(route) || route.importMap === undefined) return false;
+  const { imports, scopes } = route.importMap;
+  return [imports, ...Object.values(scopes ?? {})].some((entries) =>
+    Object.entries(entries ?? {}).some(
+      ([key, value]) =>
+        value !== undefined &&
+        (key === specifier || (key.endsWith("/") && specifier.startsWith(key))),
+    ),
+  );
+}
+
+/** Not a path and not a URL by itself, which is what a browser calls bare. */
+function isBareSpecifier(specifier: string): boolean {
+  return (
+    specifier !== "" &&
+    !/^(\.{0,2}\/)/.test(specifier) &&
+    !URL.canParse(specifier)
+  );
+}
+
+/**
+ * Rejects a site's shared-specifier list that is not an array of bare
+ * specifiers each named by some route's import map (**C43**).
+ */
+export function assertExternal(
+  external: unknown,
+  routes: readonly LandingPageRoute[],
+): void {
+  if (external === undefined) return;
+  if (!Array.isArray(external))
+    throw new Error("'external' must be an array of strings.");
+  // Indexed, so that a hole in the array is seen as the non-string it reads as.
+  for (let index = 0; index < external.length; index++) {
+    const entry: unknown = external[index];
+    if (typeof entry !== "string")
+      throw new Error(`'external' entry ${index} must be a string.`);
+    const name = JSON.stringify(entry);
+    if (!isBareSpecifier(entry) || entry.endsWith("/"))
+      throw new Error(
+        `'external' entry ${name} must be a bare module specifier that does not end in '/'.`,
+      );
+    if (!routes.some((route) => namesSpecifier(route, entry)))
+      throw new Error(
+        `'external' entry ${name} is named by no route's import map.`,
+      );
+  }
+}

@@ -1,6 +1,6 @@
 import type { Validator } from "subzerodev-data-json";
 import type { PluginOption } from "vite";
-import { assertRoute, assertUniquePaths } from "./route.js";
+import { assertExternal, assertRoute, assertUniquePaths } from "./route.js";
 
 /** Static Open Graph fields emitted for a custom-adapter route. */
 export type LandingPageOpenGraphMetadata = {
@@ -87,6 +87,13 @@ export type LandingPageConfig = {
   publicDir?: string;
   styles?: readonly string[];
   plugins?: readonly PluginOption[];
+  /**
+   * Module specifiers a build leaves for the browser to resolve through the
+   * page's import map, so a page and its runtime-loaded modules share one copy.
+   * Each is one exact name that some route's map names. Not yet honoured by
+   * `dev`.
+   */
+  external?: readonly string[];
 };
 
 /**
@@ -146,5 +153,6 @@ export function defineLandingPage(
   }
   for (const route of config.routes) assertRoute(route);
   assertUniquePaths(config.routes);
+  assertExternal(config.external, config.routes);
   return config;
 }
