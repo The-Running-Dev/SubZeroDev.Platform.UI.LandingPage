@@ -64,6 +64,22 @@ element, and `%` as `\u0025`, so the bundler finds no `%NAME%` token to replace.
 Both parse back to the declared value, so the escapes change the bytes and never
 the map (`90-decisions.md`, 2026-12-15).
 
+**Shared specifiers.** A site's optional list of bare module specifiers that the
+bundler leaves as written, so that the browser resolves them through the page's
+import map and the page's own code gets the instance its runtime-loaded modules
+get. It is declared once for the site, on the TypeScript configuration and the
+JSON site model alike, and has no identity beyond that. It is a site's and not a
+route's because the site is one module graph: a module two routes share is emitted
+once in a build and served at one URL in `dev`, so it cannot import a library by
+name for one route and carry a private copy for the other. An entry names one
+specifier exactly as code imports it, so `react` does not cover
+`react/jsx-runtime`. The consumer owns which specifiers are listed; the package
+owns that the list is honoured the same way in `build` and `dev`, that every
+import of a listed specifier is left bare whoever wrote it, a bundled dependency
+included, and that a page which needs one has a map that names it. An absent list
+changes nothing: a mapped specifier that is not listed is still bundled
+(`90-decisions.md`, 2026-12-25).
+
 **JSON site model** ([`src/data.ts`](../src/data.ts)). Persisted, versioned,
 authored elsewhere, read and never written. Its identity is the source id it
 resolves under in the public map. Its lifecycle is shorter than it looks: it is
@@ -203,6 +219,15 @@ check is reached — and the adapter writer owns placement. No module gains a
 dependency for this, and the generic writer never sees a map, since no generic
 route has an entry for one to serve.
 
+**The shared-specifier list has two owners, split by what each can know.** `route`
+owns what the declarations alone settle: that the list is a list of bare
+specifiers, and that each one is named by at least one route's map. Like path
+uniqueness, that is a claim about a site's routes taken together, so it sits
+beside that check and is reached by the same callers. `adapter` owns what only the
+bundle settles: which routes reach a listed specifier. It also owns the
+instruction to the bundler, in both commands, since it already holds both Vite
+invocations.
+
 ## Control flow
 
 **Building a site.** Triggered by `build`, and reached identically by `check`,
@@ -229,12 +254,19 @@ and in dev alike, Vite moves a declared map ahead of the first module script it
 injects, its development client included. That second half is the bundler's
 behaviour and not the package's, which is why the ordering is tested on both
 paths rather than assumed (below). The map shares modules only between code that
-leaves their specifiers bare: an entry that imports a mapped module itself is
-bundled with its own copy, because the package has no seam for marking a
-specifier external and a plugin that does so is subject to **C23**. A host page
-that composes runtime-loaded modules without importing the shared ones gets the
-whole benefit; one that imports them too does not, and that limit is stated
-rather than solved here (`90-decisions.md`, 2026-12-15).
+leaves their specifiers bare. A host page that composes runtime-loaded modules
+without importing the shared ones needs nothing more. One that imports them too is
+bundled with its own copy unless the site lists them as shared specifiers.
+
+A listed specifier survives the build as a bare import wherever the site's graph
+names it. That includes a CommonJS dependency's `require`, which is turned into an
+import: left alone, the bundler emits a call that throws in every browser. Once
+the graph is known and before any page or script is written, each entry route is
+checked: where its code reaches a listed specifier, statically or through a
+dynamic import, that route's own map must name it, or the build ends. A route that
+reaches none needs no map. This is what makes a site-wide list safe, since the
+route it would otherwise break is refused rather than published
+(`90-decisions.md`, 2026-12-25).
 
 **Developing a site.** Triggered by `dev`, which resolves input mode through
 the same ladder `build` owns rather than a rule of its own — the ladder decides
@@ -255,9 +287,23 @@ generator the build uses, so a declared import map is emitted in development
 with the same bytes as in the built page — the same parity, for the same reason,
 as the runtime map. Sharing the generator is not enough on its own: Vite replaces
 `%NAME%` tokens in any HTML it transforms, with values that differ between the two
-commands, and the escaped `%` is what keeps the map out of its reach. A request
-for a route without its trailing slash is redirected before any document is
-generated, on the same terms as the static server below. A plain adapter's module is re-read per request, which
+commands, and the escaped `%` is what keeps the map out of its reach.
+
+Shared specifiers hold in development too, and there they need the package's help.
+Vite rewrites every import it serves to a URL and has no browser-side way to leave
+one alone, so the package gives each listed specifier an address of its own and
+answers it with a module that re-exports the bare specifier. That answer is
+served outside Vite's pipeline, because anything inside it is rewritten again. The
+browser therefore consults the page's map, as it does for the built page, and the
+dependencies Vite pre-bundles are told to leave the same specifiers bare. Two
+differences from the built page remain, and are stated rather than hidden. The
+route check needs the finished graph, so in `dev` an unmapped specifier is
+reported by the browser when the page loads. And a worker has no import map: a
+build bundles a worker with its own copy, while in `dev` a worker that imports a
+listed specifier fails (`90-decisions.md`, 2026-12-25).
+
+A request for a route without its trailing slash is redirected before any document
+is generated, on the same terms as the static server below. A plain adapter's module is re-read per request, which
 is what makes editing it take effect; a data-backed adapter is resolved once at
 startup instead, because re-resolving per request would refetch every declared
 source on every navigation. The retained cost of that is stated rather than
@@ -303,7 +349,10 @@ failure transient, because it cannot distinguish a flaky host from a wrong URL.
 | Adapter-declared sources                             | One or more of a data-backed adapter's sources is missing, non-build, or invalid                                       | Resolution                                                                                                                         | Collects every failure, reports them in declaration order, and never runs composition (**C15**)                                                                    | Same                                                                                                                                         |
 | Consumer adapter module                              | The module throws, or exports nothing usable                                                                           | Module load                                                                                                                        | Ends the command naming the module and the two valid export forms                                                                                                  | None                                                                                                                                         |
 | Route declaration — an import map                    | A map carries a key the platform does not define or a non-string value, or is declared on a body route                 | Route validation, before any document is written                                                                                   | Ends the command naming the route and the offending key                                                                                                            | Under `build`, an output directory holding only its marker: its predecessor was cleared before the declaration was read                      |
-| Consumer import map — content                        | A specifier is wrong, a URL names nothing, a hash does not match, or the entry bundles its own copy of a mapped module | **Nothing.** No specifier is resolved and no URL is fetched                                                                        | The page fails, or loads a module twice, in the browser                                                                                                            | n/a                                                                                                                                          |
+| Shared specifiers — the declaration                  | The list holds something other than a bare specifier, or a specifier that no route's map names                         | Site validation, before any document is written                                                                                    | Ends the command naming the specifier                                                                                                                              | As the import-map row above                                                                                                                  |
+| Shared specifiers — a route that needs a map         | A route's code reaches a listed specifier that its own map does not name                                               | Under `build`, a check over the finished graph. Under `dev`, the browser                                                           | Ends the build naming the route and the specifier. Under `dev` the page fails when it loads                                                                        | Under `build`, an output directory holding its marker and copied public files, and no page                                                   |
+| Shared specifiers — a module that does not fit       | A mapped module lacks a name its importer uses, or is a build the unlisted parts of the same library cannot run beside | **Nothing.** It is the content of the map, on the terms of the next row                                                            | The page fails in the browser                                                                                                                                      | n/a                                                                                                                                          |
+| Consumer import map — content                        | A specifier is wrong, a URL names nothing, a hash does not match, or an entry imports a mapped module nobody listed    | **Nothing.** No specifier is resolved and no URL is fetched                                                                        | The page fails, or loads a module twice, in the browser                                                                                                            | n/a                                                                                                                                          |
 | Content security policy                              | The served policy does not authorize the inline map                                                                    | Nothing at build; the browser refuses the map                                                                                      | Bare specifiers fail to resolve in the browser. The emitted bytes are a promise, both escapes included, so a hash the consumer computed survives a package upgrade | n/a                                                                                                                                          |
 | Vite — map placement                                 | A bundler upgrade stops moving a declared map ahead of the module scripts it injects                                   | The package's own positive tests over built output and the dev response, run against the one exact Vite version a release declares | The upgrade fails the package's tests and is not released. A consumer that overrides the declared version is outside this                                          | n/a                                                                                                                                          |
 | Consumer Vite plugins                                | A plugin redirects output, widens the sandbox, or disables its strictness                                              | Guards over both the merged and resolved config                                                                                    | Ends the run naming what was refused (**C19**–**C21**)                                                                                                             | Whatever the build wrote before the guard fired                                                                                              |
@@ -332,6 +381,14 @@ or a deployment has not published yet; resolving them at build time would refuse
 sites that are correct when served, and a check that refuses correct sites gets
 turned off. So the package carries the map, says it has not looked inside it, and
 leaves correctness to the page that loads it.
+
+The shared-specifier checks do not cross that line. They compare two things the
+consumer declared, the list and the map's keys, and one the package built, the
+graph. No address is resolved, and what they refuse could not have loaded: a bare
+specifier that no key names has no meaning to a browser. They are lenient in one
+place for the same reason. A key under any of a map's `scopes` counts as naming
+the specifier, because whether that scope covers the importing script depends on
+where the site is served.
 
 ## Concurrency and ordering
 
@@ -477,13 +534,32 @@ which would carry a misspelt key into production where the browser ignores it
 silently; and resolving specifiers or URLs, for the reason the failure-modes
 section gives (`90-decisions.md`, 2026-12-15).
 
-**The map alone, or the map with a way to keep specifiers bare.** Chosen: the map
-alone, with the limit stated — an entry that imports a mapped module itself
-still bundles its own copy. Rejected: deriving externals from the map's keys,
-which would apply build-wide and so break a route that declares no map but
-imports the same module; and a separate externals declaration, which is a second
-public interface in an amendment scoped to one, and whose need has not yet been
-shown by a consumer; it is tracked as #93 (`90-decisions.md`, 2026-12-15).
+**Derive the shared specifiers from the map, or declare them.** Chosen: a separate
+list. Rejected: deriving it from the map's keys, because a map may name a library
+for gadgets alone, and a site with one such route and another that bundles the
+same library would stop working, or stop building, without a declaration having
+changed. Also rejected: leaving it to a consumer plugin, which costs the site the
+guarantees **C23** lists, and which would have to solve `require` and `dev` again
+in each consumer (`90-decisions.md`, 2026-12-25).
+
+**One shared list for the site, or one per route.** Chosen: one for the site, with
+the route check. Rejected: a list on each entry route, which reads better and
+cannot be honoured in one module graph. It would take one bundler run for each
+distinct list, duplicating what those routes share, and in `dev` one server for
+each, because a module there has one URL whichever page asked for it
+(`90-decisions.md`, 2026-12-25).
+
+**Refuse the route that needs a map, or every route without one.** Chosen: only a
+route whose code reaches a listed specifier. Rejected: requiring every entry route
+to map the whole list, which needs no graph and so would hold in `dev` as well,
+but refuses correct sites and makes a page with no shared code carry a map it does
+not use. Also rejected: no check, which publishes a blank page
+(`90-decisions.md`, 2026-12-25).
+
+**Honour the list in `dev`, or only in a build.** Chosen: both. Rejected: build
+only, which needs no help for the browser but gives the page a second copy in
+development alone, so a host whose gadgets share state with it would fail under
+`dev` and work when shipped (`90-decisions.md`, 2026-12-25).
 
 **Promise the emitted bytes, or leave them unspecified.** Chosen: the map's
 serialization is semver-governed, so a consumer can compute its policy hash from
@@ -499,17 +575,9 @@ option: a static page has no response to generate one per
 
 ## Open questions
 
-None. The forks this rewrite raised — whether the map needs a companion seam for
-bare specifiers, how a page under a content security policy authorizes it, and
-which of the platform's keys are admitted — were put to the owner and answered
-the same day, and whether `dev` emits the map was settled by reading the dev
-path, which runs the same writer. An independent review then found four places
-where the design did not hold: token replacement in the map, two URLs for one
-document, the bundler's version range, and a misprinted escape. All four are
-settled above. Each is logged in
-[`90-decisions.md`](90-decisions.md) with its rejected alternatives, and the
-design above states the decided behaviour rather than the question. The import
-map is _decided, not yet in the tree_: [`20-contract.md`](20-contract.md) states
-it under that label (**C36**–**C38**), and no code carries it until a slice does.
-The trailing-slash redirect (**C39**) and the exact bundler version (**C40**)
-stand the same way: decided here, and not yet what the code does.
+None at this level. The shared-specifier list is _decided, not yet in the
+contract or the tree_: [`20-contract.md`](20-contract.md) still says that nothing
+stops an entry from bundling a mapped module, which stays true until an amendment
+and then a slice change it. The import map, the trailing-slash redirect and the
+exact bundler version (**C36**–**C40**) are in the tree. Each decision is logged
+in [`90-decisions.md`](90-decisions.md) with its rejected alternatives.
