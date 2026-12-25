@@ -1292,6 +1292,58 @@ publish is not something the tool can know.
 Reversibility: cheap. Each is a check that can be tightened or loosened without
 changing an interface.
 
+### 2026-12-25 — A site may list shared specifiers that the bundler leaves bare
+
+Context: issue #93. An import map (2026-12-15) shares a library between a page and
+its runtime-loaded gadgets only if the page's own code leaves the import bare, and
+the package bundles it. That entry rejected deriving externals from a route's
+`imports` keys, because externals apply to the whole build and a route without the
+map would load nothing. It left open what `dev` does. Every behaviour below was
+observed in Chromium, against this package's own `buildAdapterConfig` and
+`devAdapter` on Vite 8.2.0 with React 19. A throwaway plugin stood in for the seam;
+none of it is in the tree. Without the seam the page and its gadget held two
+Reacts, and the gadget's first hook threw, in both commands.
+Chosen: **a site-wide list, `external`**, of exact bare specifiers, on the
+TypeScript configuration and the JSON site model. It names data and no code, so
+**C24**'s reason for keeping plugins off the JSON model does not reach it. A module
+shared by two routes is emitted once, so the list cannot differ between them.
+**Two checks answer the 2026-12-15 objection.** Each listed specifier must be named
+by at least one route's map, which catches a misspelling before bundling. And a
+build ends if a route's code reaches a listed specifier that its own map does not
+name. The finished bundle gave the right answer for every route tried: one that
+imports the library through a shared module, one that imports it dynamically, one
+that shares its entry with a mapped route, and one that never imports it. **Every
+import is left bare**, a bundled dependency's included. Vite's plain external
+setting leaves a CommonJS dependency's `require` in place, and the page throws on
+load. Rolldown's own conversion plugin, which Vite re-exports, turned it into an
+import, and the page ran with one React. **`dev` honours the list**, through a
+module the package serves for each listed specifier that re-exports it bare.
+**Nothing is said when a listed specifier is reached by no route**, because there is
+an ordinary case: JSX compiles to `react/jsx-dev-runtime` in `dev` and to
+`react/jsx-runtime` in a build, so a React site lists both and a build reaches one.
+Limits accepted: a mapped module's content stays the consumer's. In `dev` that
+shows twice with React: a production build of `react/jsx-dev-runtime` exports no
+working `jsxDEV`, and a production React beside an unlisted development `react-dom`
+fails, so a site lists a library's whole family. A worker has no import map: a
+build gives it its own copy, and in `dev` its import fails. The route check runs
+only in a build, since `dev` has no finished graph, and `dev` shows the browser's
+own error.
+Rejected: **a list on each entry route**, the issue's own wording. It needs one
+bundler run and one dev server for each distinct list, and duplicates the modules
+those routes share. **Requiring every entry route to map the whole list**: simpler,
+and the same in both commands, but it refuses correct sites. **No route check**:
+the page is published blank. **Deriving the list from the maps, now with the
+check**: the check would turn the 2026-12-15 failure into a refused build, but a
+site that maps a library for its gadgets on one route and bundles it on another is
+correct today and would stop building. **Prefixes or patterns**: `react` would
+silently take `react/jsx-runtime` with it, mapped or not. **A build-only list**:
+the second copy would return in development alone. **Excluding the listed names from
+Vite's dependency optimizer**: it matches whole packages, so an unlisted subpath was
+served as raw CommonJS and failed.
+Reversibility: cheap until implemented. Once shipped, removing the field is a
+breaking change to the public configuration type and the JSON schema. Moving from a
+site-wide list to one per route could be added later beside it.
+
 ## Open
 
 Staging only. Once an item becomes a GitHub issue, `/track` removes it from here.
