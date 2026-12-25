@@ -569,7 +569,9 @@ document. Only the code-enforced ones may be trusted without checking.
   library, and a library that keeps state fails. What is promised is the mapped
   module's exports, not one namespace object: in `dev` a module the package serves
   stands between the two, and its address is not public. A mapped module with no
-  default export loads through it as it does from a build. The list in force is the
+  default export loads through it as it does from a build. A default import of such
+  a module is the one difference: it is `undefined` in `dev`, and a build fails to
+  link it (`90-decisions.md`, 2026-12-25, _UI16_). The list in force is the
   one declared when the command started: Vite keeps the dependencies it bundled for
   `dev` between runs, and what it kept under another list must not be served. The
   bundler does the work, so the holding is a test over each command's output in a
