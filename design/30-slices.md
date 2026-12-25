@@ -789,7 +789,7 @@ own.
 
 ### UI16 — The shared library is shared while developing too
 
-**Status:** not started
+**Status:** done
 
 Delivers: for the same developer, a local development server that behaves like the
 published page. The page and its gadgets share one copy of the library while the

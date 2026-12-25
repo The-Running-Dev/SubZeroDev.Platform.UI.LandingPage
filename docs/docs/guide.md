@@ -230,7 +230,18 @@ the map, a bundled dependency's `import` and `require` included.
 - A web worker has no import map, so it gets a copy of its own.
 - A site with its own Vite `plugins` gives up this promise, since a plugin may
   resolve a listed name first.
-- `dev` does not honour the list yet: there the page still gets its own copy.
+- `dev` honours the list too. It reads it once, when it starts, so restart it
+  after an edit.
+- A route that lacks a name in its map is reported by the build. `dev` serves it,
+  and only the browser reports it, when the page loads.
+- Under `dev`, a web worker that imports a listed name fails.
+- A default import of a mapped module that has no default export gives
+  `undefined` under `dev`, and fails to link in the built page.
+- With React, list every name of the family your site uses, `react/jsx-runtime`
+  and `react/jsx-dev-runtime` included, and map them all. JSX compiles to the
+  first in a build and to the second under `dev`, so under `dev` map
+  `react/jsx-dev-runtime` to a development build: a production one has no working
+  `jsxDEV`.
 
 ### Site-wide stylesheets
 

@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { execFile, spawn, type ChildProcess } from "node:child_process";
 import {
   mkdir,
   mkdtemp,
@@ -12,6 +12,7 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, extname, join, relative } from "node:path";
+import { stripVTControlCharacters } from "node:util";
 import { chromium, type Browser } from "playwright-core";
 import {
   afterAll,
@@ -25,6 +26,7 @@ import {
 import { buildAdapterConfig, devAdapter } from "../src/adapter.js";
 import { defineLandingPage, type LandingPageConfig } from "../src/index.js";
 import { validateLandingPageData } from "../src/data.js";
+import { stop } from "./stop.js";
 
 // Shared specifiers (C43–C45, design/20-contract.md). The browser criteria run
 // in the machine's own Chrome, because only a browser resolves an import map;
@@ -681,5 +683,331 @@ describe("shared specifiers a build refuses", () => {
         join(root, "out"),
       ),
     ).rejects.toThrow(/Route '\/two\/' imports 'lib'/);
+  });
+});
+
+/** What `dev` needs beside the packages: a manifest, so its cache is Vite's usual one. */
+const devFiles = {
+  ...noIcon,
+  "package.json": `{"type":"module"}`,
+};
+
+const running: { close: () => Promise<unknown> }[] = [];
+
+async function startDev(root: string) {
+  const server = await devAdapter(root, "landing.config.mjs");
+  running.push(server);
+  return {
+    base: server.resolvedUrls!.local[0].replace(/\/$/, ""),
+    close: () => server.close(),
+  };
+}
+
+const writeConfig = (root: string, config: LandingPageConfig) =>
+  writeFile(
+    join(root, "landing.config.mjs"),
+    `export default ${JSON.stringify(config)};`,
+  );
+
+/** Loads a page `dev` serves. */
+async function visit(base: string, path = "/", wait = true) {
+  const page = await browser.newPage();
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("console", (message) => {
+    if (message.type() === "error") errors.push(message.text());
+  });
+  const response = await page.goto(`${base}${path}`);
+  let result: Record<string, unknown> = {};
+  if (wait) {
+    await page.waitForFunction("window.result !== undefined", undefined, {
+      timeout: 45_000,
+    });
+    result = (await page.evaluate("window.result")) as Record<string, unknown>;
+  } else {
+    await vi.waitFor(() => expect(errors).not.toEqual([]), { timeout: 45_000 });
+  }
+  await page.close();
+  return { status: response?.status(), result, errors };
+}
+
+async function devLoad(root: string, config: LandingPageConfig) {
+  await writeConfig(root, config);
+  const server = await startDev(root);
+  const page = await visit(server.base);
+  await server.close();
+  return page;
+}
+
+describe("shared specifiers under dev", () => {
+  afterEach(async () => {
+    await Promise.all(running.splice(0).map((server) => server.close()));
+  });
+
+  it.each(["lib", "@scope/lib/sub"])(
+    "UI16.1 gives the page and its gadget one %s through every import form",
+    async (specifier) => {
+      const from = JSON.stringify(specifier);
+      const root = await fixture({
+        ...packages,
+        ...devFiles,
+        ...pkg("esm-dep", {
+          "index.js": `import { thing } from ${from}; export const viaEsm = () => thing;`,
+        }),
+        ...pkg("cjs-dep", {
+          "package.json": `{"name":"cjs-dep","main":"index.cjs"}`,
+          "index.cjs": `const lib = require(${from}); exports.viaCjs = () => lib.thing;`,
+        }),
+        // The bundled copy exports the same name, so a page that got it loads.
+        "node_modules/lib/index.js": `export const thing = { from: "FIXTURE_PACKAGE_CODE" };`,
+        "node_modules/@scope/lib/sub": `export const thing = { from: "FIXTURE_PACKAGE_CODE" };`,
+        "node_modules/@scope/lib/sub.js": `export const thing = { from: "FIXTURE_PACKAGE_CODE" };`,
+        "public/mapped.js": `export const thing = { from: "mapped" };`,
+        "public/gadget.js": `export { thing } from ${from};`,
+        "src/reexport.ts": `export { thing as again } from ${from};`,
+        "src/main.ts": `
+import { thing } from ${from};
+import { again } from "./reexport.js";
+import { viaEsm } from "esm-dep";
+import { viaCjs } from "cjs-dep";
+const lazy = await import(${from});
+const url = location.origin + "/gadget.js";
+const gadget = await import(/* @vite-ignore */ url);
+(window as any).result = Object.fromEntries(
+  Object.entries({ static: thing, again, lazy: lazy.thing, esm: viaEsm(), cjs: viaCjs() })
+    .map(([name, value]) => [name, value === gadget.thing]),
+);
+`,
+      });
+      const config: LandingPageConfig = {
+        routes: [
+          {
+            path: "/",
+            entry: "src/main.ts",
+            metadata,
+            importMap: { imports: { [specifier]: "/mapped.js" } },
+          },
+        ],
+      };
+      const all = (value: boolean) => ({
+        static: value,
+        again: value,
+        lazy: value,
+        esm: value,
+        cjs: value,
+      });
+      const shared = await devLoad(root, { ...config, external: [specifier] });
+      expect(shared.errors).toEqual([]);
+      expect(shared.result).toEqual(all(true));
+      const separate = await devLoad(root, config);
+      expect(separate.errors).toEqual([]);
+      expect(separate.result).toEqual(all(false));
+    },
+  );
+
+  it.each([
+    ["no default export", "", "undefined"],
+    ["a default export", `export default "the default";`, "the default"],
+  ])(
+    "UI16.2 loads a mapped module with %s",
+    async (_label, extra, expected) => {
+      const root = await fixture({
+        ...packages,
+        ...devFiles,
+        "public/mapped.js": `export const thing = { from: "mapped" }; ${extra}`,
+        "src/main.ts": extra
+          ? `import fallback, { thing } from "lib"; (window as any).result = { named: thing.from, fallback };`
+          : `import * as all from "lib"; (window as any).result = { named: all.thing.from, fallback: String(all.default) };`,
+      });
+      const page = await devLoad(root, site({ external: ["lib"] }));
+      expect(page.errors).toEqual([]);
+      expect(page.result).toEqual({ named: "mapped", fallback: expected });
+    },
+  );
+
+  it("UI16.3 loads an unlisted CommonJS subpath", async () => {
+    const root = await fixture({
+      ...packages,
+      ...mapped,
+      ...devFiles,
+      "node_modules/lib/package.json": `{"name":"lib","type":"module","exports":{".":"./index.js","./sub":"./sub.cjs"}}`,
+      "node_modules/lib/sub.cjs": `exports.sub = "FIXTURE_CJS_SUB_CODE";`,
+      "src/main.ts": `import { sub } from "lib/sub"; (window as any).result = { sub };`,
+    });
+    const page = await devLoad(root, site({ external: ["lib"] }));
+    expect(page.errors).toEqual([]);
+    expect(page.result).toEqual({ sub: "FIXTURE_CJS_SUB_CODE" });
+  });
+
+  it("UI16.4 serves nothing the bundler kept under another list", async () => {
+    const root = await fixture({
+      ...packages,
+      ...mapped,
+      ...devFiles,
+      "src/main.ts": `import { viaCjs } from "cjs-dep"; (window as any).result = { from: viaCjs().from };`,
+    });
+    const own = { from: "FIXTURE_PACKAGE_CODE" };
+    expect((await devLoad(root, site())).result).toEqual(own);
+    // The run without a list kept a bundled copy of the dependency.
+    const kept = await tree(join(root, "node_modules", ".vite"));
+    expect(Object.keys(kept).some((file) => file.includes("cjs-dep"))).toBe(
+      true,
+    );
+    expect((await devLoad(root, site({ external: ["lib"] }))).result).toEqual({
+      from: "mapped",
+    });
+    expect((await devLoad(root, site())).result).toEqual(own);
+    // And from one list to another, where only the entries differ.
+    const other = site({ external: ["@scope/lib"] });
+    expect((await devLoad(root, other)).result).toEqual(own);
+    expect(
+      (await devLoad(root, site({ external: ["@scope/lib", "lib"] }))).result,
+    ).toEqual({ from: "mapped" });
+  });
+
+  it("UI16.5 reads the list once, when dev starts", async () => {
+    const root = await fixture({
+      ...packages,
+      ...mapped,
+      ...devFiles,
+      "src/main.ts": gadgetPage,
+    });
+    for (const [before, after, same] of [
+      [["lib"], [], true],
+      [[], ["lib"], false],
+    ] as const) {
+      await writeConfig(root, site({ external: [...before] }));
+      const server = await startDev(root);
+      expect((await visit(server.base)).result).toEqual({ same });
+      await writeConfig(root, site({ external: [...after] }));
+      expect((await visit(server.base)).result).toEqual({ same });
+      await server.close();
+    }
+  });
+
+  const children: ChildProcess[] = [];
+  afterEach(async () => {
+    await Promise.all(children.splice(0).map(stop));
+  });
+
+  /** Starts the `dev` command and resolves the address it prints. */
+  async function devCommand(root: string): Promise<string> {
+    const child = spawn(process.execPath, ["--import", tsxLoader, cli, "dev"], {
+      cwd: root,
+    });
+    children.push(child);
+    let output = "";
+    return new Promise((done, reject) => {
+      const scan = (chunk: Buffer): void => {
+        output += chunk.toString("utf8");
+        const match = stripVTControlCharacters(output).match(
+          /http:\/\/(?:localhost|127\.0\.0\.1):\d+/,
+        );
+        if (match) done(match[0]);
+      };
+      child.stdout.on("data", scan);
+      child.stderr.on("data", scan);
+      child.on("exit", (code) =>
+        reject(new Error(`'dev' exited (${code}): ${output}`)),
+      );
+    });
+  }
+
+  const sourceMap = (path: string) =>
+    `version: 1\nroot: model\nsources:\n  landing-page:\n    at: build\n    path: ${path}\n    cache: manual\n`;
+
+  it.each([
+    [
+      "a data-backed adapter",
+      {
+        "site/sources.public.yml": sourceMap("site/content.json"),
+        "site/content.json": "{}",
+        "site/landing.config.ts": `export default {
+  sources: { "landing-page": { id: "landing-page", validate: (raw: unknown) => ({ ok: true as const, value: raw }) } },
+  config: () => (${JSON.stringify(site({ external: ["lib"] }))}),
+};`,
+      },
+    ],
+    [
+      "a JSON adapter model",
+      {
+        "site/sources.public.yml": sourceMap("site/model.json"),
+        "site/model.json": JSON.stringify({
+          version: 1,
+          kind: "adapter",
+          ...site({ external: ["lib"] }),
+        }),
+      },
+    ],
+  ])("UI16.6 honours the list of %s", async (_label, files) => {
+    const root = await fixture({
+      ...packages,
+      ...Object.fromEntries(
+        Object.entries({ ...mapped, ...noIcon }).map(([path, content]) => [
+          `site/${path}`,
+          content,
+        ]),
+      ),
+      "package.json": `{"type":"module"}`,
+      "site/src/main.ts": gadgetPage,
+      ...files,
+    });
+    const page = await visit(await devCommand(root));
+    expect(page.errors).toEqual([]);
+    expect(page.result).toEqual({ same: true });
+  });
+
+  it("UI16.7 serves a route that lacks a map, and only the browser refuses it", async () => {
+    const root = await fixture({
+      ...packages,
+      ...mapped,
+      ...devFiles,
+      "src/main.ts": gadgetPage,
+      "src/two.ts": `import { thing } from "lib"; (window as any).result = { thing };`,
+    });
+    await writeConfig(root, {
+      routes: [
+        { path: "/", entry: "src/main.ts", metadata, importMap },
+        { path: "/two/", entry: "src/two.ts", metadata },
+      ],
+      external: ["lib"],
+    });
+    const { base } = await startDev(root);
+    const broken = await visit(base, "/two/", false);
+    expect(broken.status).toBe(200);
+    expect(broken.errors.join("\n")).toMatch(/"lib"/);
+    expect(await visit(base)).toMatchObject({
+      result: { same: true },
+      errors: [],
+    });
+  });
+
+  it("UI16.8 answers the same with no list and an empty one", async () => {
+    const root = await fixture({
+      ...packages,
+      ...mapped,
+      ...devFiles,
+      "src/main.ts": `import { thing } from "lib"; console.log(thing);`,
+    });
+    const responses = async (config: LandingPageConfig) => {
+      await writeConfig(root, config);
+      const server = await startDev(root);
+      const texts = [];
+      for (const path of ["/", "/src/main.ts"]) {
+        const response = await fetch(`${server.base}${path}`);
+        expect(response.status).toBe(200);
+        const text = await response.text();
+        // Asked for as a browser would: until then the bundler holds the
+        // dependency open, and its server does not close.
+        for (const [, dependency] of text.matchAll(/ from "([^"]+)"/g))
+          expect((await fetch(`${server.base}${dependency}`)).status).toBe(200);
+        texts.push(text.replace(/\?v=\w+/g, ""));
+      }
+      await server.close();
+      return texts;
+    };
+    const none = await responses(site());
+    expect(none[1]).toContain("lib");
+    expect(await responses(site({ external: [] }))).toEqual(none);
   });
 });

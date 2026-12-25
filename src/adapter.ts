@@ -506,6 +506,61 @@ export async function buildAdapterConfig(
   }
 }
 
+/** Where `dev` serves the module that stands for one listed specifier. */
+function sharedModulePath(specifier: string): string {
+  return `/@szd-shared/${Buffer.from(specifier).toString("base64url")}.js`;
+}
+
+/**
+ * A listed specifier under `dev` (**C44**). The bundler's `dev` server cannot
+ * leave an import bare in a module it transforms, so each listed specifier
+ * resolves to a module the server answers itself, untransformed, whose own
+ * imports the browser resolves through the page's map. The default is read off
+ * the namespace, so a mapped module that has none still links.
+ */
+function sharedSpecifierDevPlugin(external: readonly string[]): PluginOption {
+  const paths = new Map(
+    external.map((specifier) => [specifier, sharedModulePath(specifier)]),
+  );
+  const modules = new Map(
+    external.map((specifier) => {
+      const from = JSON.stringify(specifier);
+      return [
+        sharedModulePath(specifier),
+        `export * from ${from};\nimport * as shared from ${from};\nexport default shared["default"];\n`,
+      ];
+    }),
+  );
+  return {
+    // The list is part of the name because the bundler keys what it keeps for
+    // `dev` between runs on plugin names, and what it kept under another list
+    // must not be served.
+    name: `szd-adapter-shared-specifiers:${JSON.stringify(external)}`,
+    enforce: "pre",
+    resolveId(source) {
+      return modules.has(source) ? source : paths.get(source);
+    },
+    // Only the bundler's warm-up reaches this: a browser's request is answered
+    // by the middleware below.
+    load(id) {
+      return modules.has(id) ? "export {};" : undefined;
+    },
+    configureServer(server) {
+      server.middlewares.use((request, response, next) => {
+        const { pathname } = new URL(request.url ?? "/", "http://localhost");
+        const code = modules.get(pathname);
+        if (code === undefined) {
+          next();
+          return;
+        }
+        response.setHeader("Content-Type", "text/javascript");
+        response.setHeader("Cache-Control", "no-cache");
+        response.end(code);
+      });
+    },
+  };
+}
+
 function normalizeFsPath(path: string): string {
   return path.replace(/[\\/]+$/, "");
 }
@@ -614,6 +669,8 @@ export async function devAdapter(
   if (resolved) for (const route of resolved.routes) assertRoute(route);
   assertUniquePaths(config.routes);
   assertExternal(config.external, config.routes);
+  // Read once, here: the bundler takes it when the server is created.
+  const external = [...new Set(config.external)].sort();
   const siteRoot = dirname(adapterPath);
   const publicDir = await resolvePublicDir(root, siteRoot, config.publicDir);
   const allowed = [
@@ -627,7 +684,19 @@ export async function devAdapter(
     // included, so Vite never falls back to a folder this check has not seen.
     publicDir,
     server: { fs: { allow: allowed } },
+    // The dependencies the server bundles ahead need the same instruction as a
+    // build, a CommonJS `require` included. An empty list adds nothing.
+    ...(external.length > 0
+      ? {
+          optimizeDeps: {
+            rolldownOptions: {
+              plugins: [esmExternalRequirePlugin({ external })],
+            },
+          },
+        }
+      : {}),
     plugins: [
+      ...(external.length > 0 ? [sharedSpecifierDevPlugin(external)] : []),
       {
         name: "szd-adapter-dev-routes",
         configureServer(devServer) {
@@ -646,7 +715,8 @@ export async function devAdapter(
               const current = resolved ?? (await loadAdapter(adapterPath));
               if (!resolved) {
                 assertUniquePaths(current.routes);
-                assertExternal(current.external, current.routes);
+                // The list in force is the one read at start.
+                assertExternal(config.external, current.routes);
               }
               const styles = await readStyles(root, current.styles);
               // Answered from the bytes `readStyles` already read and
