@@ -575,9 +575,9 @@ option: a static page has no response to generate one per
 
 ## Open questions
 
-None at this level. The shared-specifier list is _decided, not yet in the
-contract or the tree_: [`20-contract.md`](20-contract.md) still says that nothing
-stops an entry from bundling a mapped module, which stays true until an amendment
-and then a slice change it. The import map, the trailing-slash redirect and the
-exact bundler version (**C36**–**C40**) are in the tree. Each decision is logged
-in [`90-decisions.md`](90-decisions.md) with its rejected alternatives.
+None at this level. The shared-specifier list is _decided, not yet in the tree_:
+[`20-contract.md`](20-contract.md) states it under that label (**C43**–**C45**),
+and no code carries it until a slice does. The import map, the trailing-slash
+redirect and the exact bundler version (**C36**–**C40**) are in the tree. Each
+decision is logged in [`90-decisions.md`](90-decisions.md) with its rejected
+alternatives.

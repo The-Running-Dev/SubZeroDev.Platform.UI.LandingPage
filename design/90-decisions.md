@@ -1344,6 +1344,35 @@ Reversibility: cheap until implemented. Once shipped, removing the field is a
 breaking change to the public configuration type and the JSON schema. Moving from a
 site-wide list to one per route could be added later beside it.
 
+### 2026-12-25 — What the #93 contract amendment fixes that the design left open
+
+Context: `/contract` carried the #93 design into `design/20-contract.md` as **C43**
+to **C45**. Writing it as checkable statements needed six details the design does
+not give. The second, third, fourth and sixth were tried in Chromium, on Vite 8.2.0,
+with a throwaway plugin that is not in the tree.
+Chosen: **an entry ending in `/` is refused.** In an import map that form is a
+prefix, and this list has none. **A map's prefix key names what it matches**: a map
+holding `react/` names `react/jsx-runtime`, because the browser resolves it.
+**"Reaches" is read from the scripts the build would emit**, so an import the
+build removed does not count, and neither does one inside a worker, which gets its
+own copy. **`dev` promises the mapped module's exports, not the same namespace
+object**, and a mapped module with no default export must load there: a plain
+re-export of `default` would fail on one that a build runs. **`dev` reads the list
+once, at startup**, because the bundler takes it when the server is created.
+**A changed list takes effect at the next start.** Vite keeps the dependencies it
+bundled for `dev` and does not see that the list changed: after adding a library to
+the list and restarting, a CommonJS dependency still ran its old private copy.
+Rejected: **accepting an entry that ends in `/`** — it is a legal specifier, and a
+few packages are imported that way, but a reader who meant a prefix would get a
+second copy and no message. **Only an exact key names a specifier** — it refuses
+sites that work. **Reading the imports as written in the source** — it would demand a
+map for code the page never receives. **Restarting the server when the list
+changes** — `allow`, `plugins` and `publicDir` already need a restart by hand.
+**Telling consumers to clear Vite's cache after an edit** — the second copy would
+return in `dev` with no message.
+Reversibility: cheap. The first can be loosened without breaking a site. The rest
+describe behaviour and add no interface.
+
 ## Open
 
 Staging only. Once an item becomes a GitHub issue, `/track` removes it from here.
