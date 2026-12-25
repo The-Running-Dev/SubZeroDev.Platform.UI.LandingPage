@@ -1373,6 +1373,25 @@ return in `dev` with no message.
 Reversibility: cheap. The first can be loosened without breaking a site. The rest
 describe behaviour and add no interface.
 
+### 2026-12-25 — The shared-specifier tests drive the machine's own Chrome
+
+Context: **C44** is held by a test in a browser, because only a browser resolves an
+import map. This package has had no browser test, and a new dependency needs an
+entry here. CI runs on GitHub's `ubuntu-latest`, whose image includes Google Chrome.
+Chosen: **`playwright-core` as a development dependency at one exact version**,
+starting the Chrome already installed, with an environment variable naming another
+Chromium-based browser where there is none. The package downloads no browser when it
+is installed, and a consumer never receives it. **A missing browser fails the
+tests**, since a skipped one would report **C44** as held without looking.
+Rejected: **the full `playwright` package**, whose own browser needs a download step
+that the shared CI workflow would have to gain. **Running Chrome's `--dump-dom` with
+no dependency**: it prints the page when loading ends, which is before a gadget
+loaded at run time has finished, and it does not report the page's errors.
+**`jsdom`**: it runs no module scripts and has no import maps. **Matching the text of
+the built scripts**: it shows an import was left bare, not that the page and the
+gadget got one object, and it says nothing about `dev`.
+Reversibility: cheap. It is a development dependency behind one test file.
+
 ## Open
 
 Staging only. Once an item becomes a GitHub issue, `/track` removes it from here.
