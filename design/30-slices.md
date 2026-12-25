@@ -683,3 +683,172 @@ the next site served on the same port. Redirecting the other way, from
 not a declared route. Imitating any particular host's redirect rules, or checking
 what a deployed host does. Refusing a relative address in an import map. Rewriting
 UI9's or UI10's criteria. Publishing an npm version.
+
+### UI15 — A page and its gadgets share one library
+
+**Status:** not started
+
+Delivers: for a developer whose page loads gadgets and also uses the same library
+they do, a way to say that the library is shared. The published page and its
+gadgets then run one copy of it, where today the page carries a second copy and a
+gadget that relies on shared state breaks. If a page needs the shared library but
+never says where it comes from, the build stops and names the page and the
+library, so no visitor meets a blank page. Until UI16, the local development
+server still gives the page a copy of its own.
+
+Touches: `src/index.ts`, `src/data.ts`, `src/route.ts`, `src/adapter.ts`,
+`package.json`, `package-lock.json`, `README.md`, `docs/docs/guide.md`,
+`docs/docs/json-site-data.md`, `design/20-contract.md`, `test/index.test.ts`,
+`test/adapter.test.ts`, `test/json-source.test.ts`, and a new test file for the
+criteria that run in a browser
+
+Depends on: none
+
+Ordered first because UI16 needs the declaration it adds. The list and the route
+check land together: a list without the check can publish a page that loads
+nothing.
+
+UI15.1, UI15.2, UI15.4 and UI15.11 run in a browser, obtained as
+`90-decisions.md`, 2026-12-25, _The shared-specifier tests drive the machine's own
+Chrome_, says. With no browser found they fail; they are never skipped. In the
+criteria, `lib` is a package in the fixture that exports an object, the route's
+map sends `lib` to another file exporting a different object, and the gadget is a
+module that imports `lib` and is loaded at run time from an address the bundler
+does not see.
+
+Acceptance:
+
+- UI15.1 With `external: ["lib"]`, the object the built page imports from `lib` is
+  the same object the gadget imports (`===`). With the list removed and nothing
+  else changed, the two are different objects.
+- UI15.2 With `external: ["lib"]`, the built page gets that same object through
+  each of: a static import, a re-export, an `import("lib")`, a bundled ES module
+  dependency that imports `lib`, and a bundled CommonJS dependency that calls
+  `require("lib")`. The page raises no error, and no script the page loads contains
+  the fixture package's own code (**C44**).
+- UI15.3 An entry covers its exact text only. With `external: ["lib"]`, an import
+  of `lib/sub` is bundled, and so is an import that reaches the package's file by a
+  relative path. The same holds for a scoped name: `@scope/lib` does not cover
+  `@scope/lib/sub`.
+- UI15.4 With `external: ["lib"]`, a worker that imports `lib` runs in the built
+  page on a copy of its own.
+- UI15.5 A site that declares no list, one that declares `external: undefined` and
+  one that declares `external: []` build to the same files with the same bytes.
+  `["a", "b", "a"]` builds to the same files as `["b", "a"]`.
+- UI15.6 A JSON adapter model declaring the list builds to the same files as a
+  TypeScript adapter module declaring the same site, and stays at `version: 1`.
+  `external` on a generic model, and on a route of an adapter model, is refused as
+  an unknown field.
+- UI15.7 Each of these is refused, from a TypeScript adapter module and from a JSON
+  model: a list that is `null`, a string or an object; an entry that is not a
+  string; and the entries `""`, `/lib.js`, `./lib.js`, `../lib.js`,
+  `https://cdn.example/lib.js`, `node:fs` and `lib/`. The message names the entry,
+  or `external` where the list itself is at fault (**C43**).
+- UI15.8 An entry that no route's map names is refused, naming the entry. For
+  `lib/sub`, each of these names it: the key `lib/sub` in `imports`, the key `lib/`
+  in `imports`, and either key inside one of `scopes`. None of these does: the key
+  `lib`, a key whose value is `undefined`, and a key of `integrity`. One route's map
+  is enough for the site. A site of body routes alone is refused with any entry
+  (**C43**).
+- UI15.9 Each refusal in UI15.7 and UI15.8 ends `build` non-zero with `outDir`
+  holding its marker alone, and stops `dev` from starting. The check is one
+  function in `src/route.ts`, called wherever `assertUniquePaths` is;
+  `src/data.ts` only admits the field, and `src/adapter.ts` holds no copy of it.
+- UI15.10 In a site whose route `/` maps `lib` and whose route `/two/` does not,
+  the build ends naming `/two/` and `lib` where `/two/` reaches `lib` in each of
+  these ways: its own import, a module it shares with `/`, an `import("lib")`, a
+  bundled dependency, and the same `entry` as `/`. It ends the same way where
+  `/two/` declares a map that lacks `lib`. `outDir` then holds its marker and the
+  copied public files, declared stylesheets included, and no document or script of
+  the site (**C45**).
+- UI15.11 Each of these builds: a route with no map that never imports `lib`; one
+  whose only `import("lib")` stands behind `if (import.meta.env.DEV)`; one whose
+  only import of `lib` is inside a worker; one that reaches `lib/sub` and maps
+  `lib/`; and one whose only key for `lib` is under a scope that does not cover its
+  scripts. The first three load with no error. A listed entry that no route reaches
+  builds with no message about it.
+- UI15.12 The field is declared as the contract gives it, on `LandingPageConfig`
+  and `AdapterLandingPageData` and on no route type. In `design/20-contract.md` the
+  _not yet in the tree_ marks on the declaration, **C43** and **C45** are removed,
+  and those on **C44** are narrowed to `dev`.
+- UI15.13 `docs/docs/guide.md` shows a site that lists a shared library and maps
+  it, and `docs/docs/json-site-data.md` shows the same in JSON. The guide states
+  that an entry is one exact name, so a site lists every name its code imports from
+  a library; that a worker gets its own copy; that a site with its own Vite plugins
+  gives up the promise (**C23**); and that `dev` does not honour the list yet. The
+  guide and `README.md` no longer say that a mapped package is always bundled.
+
+Out of scope: honouring the list in `dev`, which is UI16. A list on a route, a
+prefix or a pattern, and a list worked out from the maps, all rejected on
+2026-12-25. Requiring a map on a route that does not reach a listed name. Warning
+about an entry that nothing reaches. Checking that a mapped address exists or that
+the module there has the names the page uses. Making a worker share the library.
+Adding React or another real library to this package's dependencies: the fixture
+packages are a few lines each. Publishing an npm version or bumping this package's
+own.
+
+### UI16 — The shared library is shared while developing too
+
+**Status:** not started
+
+Delivers: for the same developer, a local development server that behaves like the
+published page. The page and its gadgets share one copy of the library while the
+developer works, so a gadget that works locally works once shipped, and one that
+fails locally fails for a real reason. Adding or removing a shared library takes
+effect the next time the server starts, with nothing to clear by hand.
+
+Touches: `src/adapter.ts`, `README.md`, `docs/docs/guide.md`,
+`docs/docs/json-site-data.md`, `design/10-design.md`, `design/20-contract.md`,
+`test/adapter.test.ts`, `test/json-source.test.ts`, and the browser test file UI15
+adds
+
+Depends on: UI15
+
+UI16.1 to UI16.7 run in a browser on UI15's terms and with its fixture.
+
+Acceptance:
+
+- UI16.1 Under `dev` with `external: ["lib"]`, the page and the gadget hold the
+  same object, and the page gets it through each of the five forms UI15.2 names,
+  with no error. With the list removed and nothing else changed, the page and the
+  gadget hold different objects. Both also hold for a listed `@scope/lib/sub`
+  (**C44**).
+- UI16.2 A mapped module with no default export loads under `dev`, and the page
+  reads its named exports. Where the mapped module has a default export, the page's
+  default import receives it.
+- UI16.3 With `external: ["lib"]`, an unlisted `lib/sub` that is a CommonJS file
+  loads under `dev`, and the page reads its export.
+- UI16.4 `dev` is run once with no list, so that Vite keeps a bundled copy of the
+  CommonJS dependency, and is stopped. After `lib` is added to the list and `dev`
+  is started again, with no file under `node_modules` touched in between, that
+  dependency gets the mapped object. After `lib` is removed again and `dev` is
+  started a third time, it gets its own copy. The test fails if the first run kept
+  nothing.
+- UI16.5 Editing the list in a plain adapter while `dev` runs changes nothing until
+  the next start: a page loaded after the edit still gets the object it got before.
+- UI16.6 The list is honoured under `dev` for a data-backed adapter and for a JSON
+  adapter model, as it is for a plain adapter module.
+- UI16.7 `dev` starts for a site one of whose routes reaches `lib` and does not map
+  it. That route's document is answered `200`, and the page fails in the browser
+  with an error that names `lib`. The site's other routes load with no error
+  (**C45**).
+- UI16.8 The `dev` responses for a route's document and for its entry module are the
+  same with `external` absent and with `[]`, once the `?v=` hashes Vite adds to
+  dependency addresses are removed.
+- UI16.9 No _not yet in the tree_ mark for the shared specifiers is left in
+  `design/20-contract.md`, **C23**'s included, and `design/10-design.md` § _Open
+  questions_ no longer says that no code carries them.
+- UI16.10 The guide states that `dev` honours the list and reads it at start, so an
+  edit takes a restart; that a route missing its map is reported by the build and,
+  under `dev`, only by the browser; that a worker importing a listed name fails
+  under `dev`; and, for React, that a site lists the whole family it uses,
+  `react/jsx-runtime` and `react/jsx-dev-runtime` included, and that `dev` needs a
+  development build of the last. No file under `docs/` and no line of `README.md`
+  still says that `dev` ignores the list, or points to #93 as open.
+
+Out of scope: checking routes against the list under `dev`, which has no finished
+graph to check. Restarting the server when the list changes. Making a worker work
+under `dev`. Giving the page and the gadget one namespace object: the promise is
+the mapped module's exports. Making the address `dev` serves for a listed name
+part of the public contract. Clearing Vite's cache for a site whose list did not
+change. Moving to another Vite version. Publishing an npm version.
