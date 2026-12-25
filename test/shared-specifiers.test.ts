@@ -5,6 +5,7 @@ import {
   readdir,
   readFile,
   rm,
+  symlink,
   writeFile,
 } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
@@ -616,5 +617,69 @@ describe("shared specifiers a build refuses", () => {
     });
     expect(warn).not.toHaveBeenCalled();
     warn.mockRestore();
+  });
+
+  it("UI15.6 honours a JSON model's list through the build command", async () => {
+    const model = (map: object) =>
+      JSON.stringify({
+        version: 1,
+        kind: "adapter",
+        external: ["lib"],
+        routes: [
+          { path: "/", entry: "src/main.ts", metadata, importMap },
+          { path: "/two/", entry: "src/main.ts", metadata, importMap: map },
+        ],
+      });
+    const root = await fixture({
+      ...packages,
+      "site/src/main.ts": uses,
+      "site/sources.public.yml":
+        "version: 1\nroot: model\nsources:\n  landing-page:\n    at: build\n    path: site/model.json\n    cache: manual\n",
+      "site/model.json": model(importMap),
+    });
+    const run = () =>
+      new Promise<{ code: unknown; stderr: string }>((done) =>
+        execFile(
+          process.execPath,
+          [
+            "--import",
+            tsxLoader,
+            cli,
+            "build",
+            "--source-map",
+            "site/sources.public.yml",
+            "--out-dir",
+            "out",
+          ],
+          { cwd: root, timeout: 60_000 },
+          (error, _stdout, stderr) => done({ code: error?.code ?? 0, stderr }),
+        ),
+      );
+    expect(await run()).toMatchObject({ code: 0 });
+    const built = Object.values(await tree(join(root, "out"))).join("\n");
+    expect(built).not.toContain("FIXTURE_PACKAGE_CODE");
+    await writeFile(join(root, "site/model.json"), model({ imports: {} }));
+    const refused = await run();
+    expect(refused.code).not.toBe(0);
+    expect(refused.stderr).toContain("Route '/two/' imports 'lib'");
+  });
+
+  it("UI15.10 still checks a site reached through a symbolic link", async () => {
+    const root = await fixture({ ...packages, "real/src/main.ts": uses });
+    await symlink(join(root, "real"), join(root, "linked"), "junction");
+    await expect(
+      buildAdapterConfig(
+        root,
+        join(root, "linked"),
+        {
+          routes: [
+            { path: "/", entry: "src/main.ts", metadata, importMap },
+            { path: "/two/", entry: "src/main.ts", metadata },
+          ],
+          external: ["lib"],
+        },
+        join(root, "out"),
+      ),
+    ).rejects.toThrow(/Route '\/two\/' imports 'lib'/);
   });
 });

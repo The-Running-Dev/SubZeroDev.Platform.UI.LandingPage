@@ -163,6 +163,7 @@ function adapterConfigFromData(
     ...(data.allow ? { allow: data.allow } : {}),
     ...(data.publicDir ? { publicDir: data.publicDir } : {}),
     ...(data.styles ? { styles: data.styles } : {}),
+    ...(data.external ? { external: data.external } : {}),
   };
 }
 

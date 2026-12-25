@@ -392,11 +392,15 @@ function sharedSpecifierCheckPlugin(
       // Ahead of Vite's HTML plugin, which drops chunks from the bundle.
       order: "pre",
       handler(_options, bundle) {
+        const unchecked = new Set(
+          [...routesByEntry.values()].filter((route) => !isBodyRoute(route)),
+        );
         for (const chunk of Object.values(bundle)) {
           if (chunk.type !== "chunk" || !chunk.isEntry) continue;
           const id = chunk.facadeModuleId;
           const route = id ? routesByEntry.get(resolve(id)) : undefined;
           if (!route) continue;
+          unchecked.delete(route);
           const reached = new Set([chunk.fileName]);
           // A Set grows while it is walked, so this visits the whole graph.
           for (const fileName of reached) {
@@ -411,6 +415,12 @@ function sharedSpecifierCheckPlugin(
             }
           }
         }
+        // A route this could not find in the graph was not checked, and a page
+        // nothing checked must not be published.
+        for (const route of unchecked)
+          this.error(
+            `Route '${route.path}' could not be checked against 'external'.`,
+          );
       },
     },
   };
@@ -460,7 +470,9 @@ export async function buildAdapterConfig(
       // The key must stay injective in the route path: folding `/` to `_` made
       // `/alpha_beta/` and `/alpha/beta/` share one key, so one page vanished.
       input[output.replace(/\.html$/, "")] = entryFile;
-      routesByEntry.set(resolve(entryFile), route);
+      // By real path, which is how the bundler names a module: a site reached
+      // through a symbolic link would otherwise match no route.
+      routesByEntry.set(await realpath(entryFile), route);
     }
     await viteBuild({
       root: siteRoot,
