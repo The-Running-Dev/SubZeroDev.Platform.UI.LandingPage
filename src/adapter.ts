@@ -10,7 +10,12 @@ import {
 } from "node:fs/promises";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { build as viteBuild, createServer, type PluginOption } from "vite";
+import {
+  build as viteBuild,
+  createServer,
+  esmExternalRequirePlugin,
+  type PluginOption,
+} from "vite";
 import { tsImport } from "tsx/esm/api";
 import type {
   LandingPageConfig,
@@ -18,7 +23,13 @@ import type {
   LandingPageImportMap,
 } from "./index.js";
 import type { SourceMap } from "subzerodev-data-json";
-import { assertRoute, assertUniquePaths, isBodyRoute } from "./route.js";
+import {
+  assertExternal,
+  assertRoute,
+  assertUniquePaths,
+  isBodyRoute,
+  namesSpecifier,
+} from "./route.js";
 import {
   assertPublicDirWithin,
   assertWithinOrThrow,
@@ -366,6 +377,45 @@ function buildOutDirGuardPlugin(
   };
 }
 
+/**
+ * Ends a build where a route's scripts import a shared specifier that the
+ * route's own map does not name (**C45**). It reads the finished graph, ahead
+ * of any page or script being written.
+ */
+function sharedSpecifierCheckPlugin(
+  external: ReadonlySet<string>,
+  routesByEntry: ReadonlyMap<string, LandingPageConfig["routes"][number]>,
+): PluginOption {
+  return {
+    name: "szd-adapter-shared-specifier-check",
+    generateBundle: {
+      // Ahead of Vite's HTML plugin, which drops chunks from the bundle.
+      order: "pre",
+      handler(_options, bundle) {
+        for (const chunk of Object.values(bundle)) {
+          if (chunk.type !== "chunk" || !chunk.isEntry) continue;
+          const id = chunk.facadeModuleId;
+          const route = id ? routesByEntry.get(resolve(id)) : undefined;
+          if (!route) continue;
+          const reached = new Set([chunk.fileName]);
+          // A Set grows while it is walked, so this visits the whole graph.
+          for (const fileName of reached) {
+            const item = bundle[fileName];
+            if (item?.type !== "chunk") continue;
+            for (const next of [...item.imports, ...item.dynamicImports]) {
+              if (external.has(next) && !namesSpecifier(route, next))
+                this.error(
+                  `Route '${route.path}' imports '${next}', which 'external' lists and the route's import map does not name.`,
+                );
+              reached.add(next);
+            }
+          }
+        }
+      },
+    },
+  };
+}
+
 export async function buildAdapterConfig(
   root: string,
   siteRoot: string,
@@ -375,6 +425,9 @@ export async function buildAdapterConfig(
 ): Promise<void> {
   for (const route of config.routes) assertRoute(route);
   assertUniquePaths(config.routes);
+  assertExternal(config.external, config.routes);
+  // Sorted and deduplicated: order and repeats carry no meaning.
+  const external = [...new Set(config.external)].sort();
   const checkedPublicDir = await resolvePublicDir(
     root,
     siteRoot,
@@ -388,6 +441,7 @@ export async function buildAdapterConfig(
   try {
     const publicDir = await stagePublicDir(checkedPublicDir, styles, temporary);
     const input: Record<string, string> = {};
+    const routesByEntry = new Map<string, (typeof config.routes)[number]>();
     for (const route of config.routes) {
       const output = outputEntry(route.path);
       const entryFile = join(temporary, output);
@@ -406,12 +460,22 @@ export async function buildAdapterConfig(
       // The key must stay injective in the route path: folding `/` to `_` made
       // `/alpha_beta/` and `/alpha/beta/` share one key, so one page vanished.
       input[output.replace(/\.html$/, "")] = entryFile;
+      routesByEntry.set(resolve(entryFile), route);
     }
     await viteBuild({
       root: siteRoot,
       configFile: false,
       publicDir,
       plugins: [
+        // Rolldown's plugin also turns a CommonJS `require` of a listed name
+        // into an import, which its plain `external` setting does not. An
+        // empty list adds nothing, so such a build is unchanged.
+        ...(external.length > 0
+          ? [
+              esmExternalRequirePlugin({ external }),
+              sharedSpecifierCheckPlugin(new Set(external), routesByEntry),
+            ]
+          : []),
         ...(config.plugins ?? []),
         buildOutDirGuardPlugin(siteRoot, outDir),
       ],
@@ -537,6 +601,7 @@ export async function devAdapter(
   // the site `dev` serves must reject exactly what `build` would.
   if (resolved) for (const route of resolved.routes) assertRoute(route);
   assertUniquePaths(config.routes);
+  assertExternal(config.external, config.routes);
   const siteRoot = dirname(adapterPath);
   const publicDir = await resolvePublicDir(root, siteRoot, config.publicDir);
   const allowed = [
@@ -567,7 +632,10 @@ export async function devAdapter(
               .pathname;
             try {
               const current = resolved ?? (await loadAdapter(adapterPath));
-              if (!resolved) assertUniquePaths(current.routes);
+              if (!resolved) {
+                assertUniquePaths(current.routes);
+                assertExternal(current.external, current.routes);
+              }
               const styles = await readStyles(root, current.styles);
               // Answered from the bytes `readStyles` already read and
               // contained, so a declared stylesheet outside the site root

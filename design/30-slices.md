@@ -686,7 +686,7 @@ UI9's or UI10's criteria. Publishing an npm version.
 
 ### UI15 — A page and its gadgets share one library
 
-**Status:** not started
+**Status:** done
 
 Delivers: for a developer whose page loads gadgets and also uses the same library
 they do, a way to say that the library is shared. The published page and its

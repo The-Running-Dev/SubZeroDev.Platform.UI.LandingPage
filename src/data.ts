@@ -3,7 +3,7 @@ import type {
   LandingPageEntryRoute,
   LandingPageMetadata,
 } from "./index.js";
-import { assertRoute, assertUniquePaths } from "./route.js";
+import { assertExternal, assertRoute, assertUniquePaths } from "./route.js";
 
 export type LandingPageMarkdown = {
   markdown: string;
@@ -35,6 +35,7 @@ export type AdapterLandingPageData = {
   allow?: readonly string[];
   publicDir?: string;
   styles?: readonly string[];
+  external?: readonly string[];
   routes: readonly LandingPageDataRoute[];
 };
 
@@ -284,7 +285,7 @@ export function validateLandingPageData(raw: unknown): LandingPageData {
     throw new Error("LandingPageData kind must be 'generic' or 'adapter'.");
   keys(
     item,
-    ["version", "kind", "allow", "publicDir", "styles", "routes"],
+    ["version", "kind", "allow", "publicDir", "styles", "external", "routes"],
     "adapter",
   );
   if (!Array.isArray(item.routes) || item.routes.length === 0)
@@ -293,6 +294,7 @@ export function validateLandingPageData(raw: unknown): LandingPageData {
     );
   const routes = item.routes.map(route);
   assertUniquePaths(routes);
+  assertExternal(item.external, routes);
   return {
     version: 1,
     kind: "adapter",
@@ -306,5 +308,8 @@ export function validateLandingPageData(raw: unknown): LandingPageData {
     ...(item.styles === undefined
       ? {}
       : { styles: strings(item.styles, "adapter.styles")! }),
+    ...(item.external === undefined
+      ? {}
+      : { external: item.external as readonly string[] }),
   };
 }

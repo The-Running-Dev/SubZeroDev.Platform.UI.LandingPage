@@ -162,8 +162,7 @@ emitted as an inline `<script type="importmap">` ahead of every module script an
 `modulepreload` link, in `build` and `dev` alike, as `JSON.stringify` text with
 `<` written `\u003c` and `%` written `\u0025`. A site under a
 Content-Security-Policy authorises it by the hash of that exact text; there is no
-nonce on a static page. The bundler still bundles its own copy of a mapped
-package that the entry imports by name (#93), and a site with its own Vite
+nonce on a static page. To share one copy of a mapped library between the page and the modules it loads at run time, list its name in the site's `external`; `build` honours the list and `dev` does not yet. A site with its own Vite
 plugins gives up the text and order promises. A `body` route may not declare one.
 See [the guide](docs/docs/guide.md).
 
